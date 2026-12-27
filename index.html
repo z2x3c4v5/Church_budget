@@ -496,10 +496,10 @@ function renderHealth(h){
 }
 if(SHARED){
  S.sites=[{id:'none',name:''}];S.types=[{id:'none',name:''}];
- const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'틀린 번호가 10번 들어와서 잠시 막았습니다. 10분 동안 입력하지 말고 기다린 뒤 다시 해 주세요.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};
+ const MSG={length:'코드는 숫자 7~8자리입니다. 위원 시트에 더 짧은 번호를 적었다면 7자리 이상으로 고쳐 주세요.',mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'틀린 번호가 10번 들어와서 잠시 막았습니다. 10분 동안 입력하지 말고 기다린 뒤 다시 해 주세요.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};
  const submit=(id,fn)=>$('#'+id).onsubmit=async e=>{
   e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;const label=b.textContent;b.disabled=true;b.classList.add('busy');b.textContent={reg:'메일 보내는 중',conf:'번호 확인하는 중',signin:'확인하는 중'}[id];m.textContent='';
-  try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다.':MSG[r.error]||'처리하지 못했습니다.'}}
+  try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다. 드라이브에서 방금 바꿨다면 5분 뒤에 다시 해 주세요.':MSG[r.error]||'처리하지 못했습니다.'}}
   catch(x){console.error(x);if($('#'+id).hidden)gate(id);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요. ('+String(x?.message||x).slice(0,120)+')'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};
  const enter=async(r,id)=>{
   if(r.error)return r;
@@ -511,7 +511,7 @@ if(SHARED){
    $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);
   }else{$('nav').hidden=false;await sync(r.data);if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}
  };
- submit('signin',async()=>enter(await call('login',$('#code').value)));
+ submit('signin',async()=>$('#code').value.length<7?{error:'length'}:enter(await call('login',$('#code').value)));
  submit('reg',async()=>{const to=$('#reg-mail').value.trim(),r=await call('register',$('#reg-name').value,to);if(r.error)return r;$('#conf-to').textContent=`${to} 로 번호를 보냈습니다. 메일이 안 보이면 스팸함도 확인하세요. 번호는 30분 동안 쓸 수 있습니다.`;gate('conf')});
  submit('conf',async()=>{const r=await call('confirmAdmin',$('#conf-code').value);if(r.error)return r;view='settings';$('#conf-code').value='';await enter(r,'conf')});
  // 숫자 8자리가 채워지면 버튼을 누르지 않아도 진행한다

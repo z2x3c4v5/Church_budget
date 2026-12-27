@@ -38,6 +38,23 @@ function checkUpdate() {
   console.log(p.live ? '자동 업데이트가 켜졌습니다. 이제 화면 수정은 저절로 반영됩니다.' : '자동 업데이트가 안 됩니다: ' + p.why);
 }
 
+/** 편집기에서 실행하면 위원 시트의 코드가 쓸 수 있는지 로그로 알려준다. 코드 자체는 남기지 않는다. */
+function checkCodes() {
+  CacheService.getScriptCache().remove('members');
+  const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1, seen = {};
+  (n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues()).forEach((r, i) => {
+    const name = String(r[0]).trim(), code = digits_(r[1]), role = String(r[2]).trim(), bad = [];
+    if (!name && !code && !role) return;
+    if (!name) bad.push('이름이 비어 있음');
+    if (code.length < MIN_CODE || code.length > 8) bad.push('코드가 숫자 ' + code.length + '자리임 (7~8자리여야 함)');
+    if (!['관리자', '재정', '점검'].includes(role)) bad.push('역할 칸이 관리자, 재정, 점검 중 하나가 아님');
+    if (code && seen[code]) bad.push(seen[code] + '님과 코드가 같음');
+    seen[code] = seen[code] || name;
+    console.log((i + 2) + '번째 줄 ' + name + ': ' + (bad.length ? bad.join(', ') : '정상'));
+  });
+  console.log('이 앱이 쓰는 시트: ' + SpreadsheetApp.openById(props_().getProperty('SHEET_ID')).getUrl());
+}
+
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
   return HtmlService.createHtmlOutput(page_().html.replace('CLAIMED=null', 'CLAIMED=' + !!admin_())).setTitle('희망교회 헌금 장부')
@@ -126,7 +143,11 @@ function login(code) {
   return locked_(() => {
     if (Number(CacheService.getScriptCache().get('fails') || 0) >= MAX_FAILS) return { error: 'locked' };
     code = digits_(code);
-    const m = members_().find(m => m.code === code);
+    let m = members_().find(m => m.code === code);
+    if (!m) { // 시트에서 방금 바꾼 코드일 수 있으니 새로 읽어 한 번 더 찾는다
+      CacheService.getScriptCache().remove('members');
+      m = members_().find(m => m.code === code);
+    }
     if (!m) { fail_(); return { error: 'code' }; }
     // 장부까지 한 번에 돌려줘서 기다리는 시간을 줄인다
     const out = issue_(m);
@@ -272,12 +293,12 @@ function read_() {
   return n < 1 ? [] : sh.getRange(2, 1, n, HEAD.length).getValues()
     .map((r, i) => ({ k: String(r[0]), v: String(r[1]), rev: Number(r[2]), by: String(r[3]), at: String(r[4]), row: i + 2 }));
 }
-/** 위원 목록은 5분 동안 기억한다. 앱에서 바꾸면 바로 적용되고, 시트를 직접 고치면 최대 5분 걸린다. */
+/** 위원 목록은 5분 동안 기억한다. 새 코드는 바로 통하고, 시트에서 직접 지운 옛 코드는 최대 5분 뒤에 막힌다. */
 function members_() {
   const cache = CacheService.getScriptCache(), raw = cache.get('members');
   if (raw) return JSON.parse(raw);
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
-  const list = n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
+  const list = n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: digits_(r[1]), role: String(r[2]).trim() }))
     .filter(m => m.name && m.code.length >= MIN_CODE && ['관리자', '재정', '점검'].includes(m.role));
   cache.put('members', JSON.stringify(list), 300);
   return list;
@@ -809,10 +830,10 @@ const PAGE = [
 "}",
 "if(SHARED){",
 " S.sites=[{id:'none',name:''}];S.types=[{id:'none',name:''}];",
-" const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'틀린 번호가 10번 들어와서 잠시 막았습니다. 10분 동안 입력하지 말고 기다린 뒤 다시 해 주세요.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};",
+" const MSG={length:'코드는 숫자 7~8자리입니다. 위원 시트에 더 짧은 번호를 적었다면 7자리 이상으로 고쳐 주세요.',mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'틀린 번호가 10번 들어와서 잠시 막았습니다. 10분 동안 입력하지 말고 기다린 뒤 다시 해 주세요.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};",
 " const submit=(id,fn)=>$('#'+id).onsubmit=async e=>{",
 "  e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;const label=b.textContent;b.disabled=true;b.classList.add('busy');b.textContent={reg:'메일 보내는 중',conf:'번호 확인하는 중',signin:'확인하는 중'}[id];m.textContent='';",
-"  try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다.':MSG[r.error]||'처리하지 못했습니다.'}}",
+"  try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다. 드라이브에서 방금 바꿨다면 5분 뒤에 다시 해 주세요.':MSG[r.error]||'처리하지 못했습니다.'}}",
 "  catch(x){console.error(x);if($('#'+id).hidden)gate(id);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요. ('+String(x?.message||x).slice(0,120)+')'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};",
 " const enter=async(r,id)=>{",
 "  if(r.error)return r;",
@@ -824,7 +845,7 @@ const PAGE = [
 "   $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);",
 "  }else{$('nav').hidden=false;await sync(r.data);if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}",
 " };",
-" submit('signin',async()=>enter(await call('login',$('#code').value)));",
+" submit('signin',async()=>$('#code').value.length<7?{error:'length'}:enter(await call('login',$('#code').value)));",
 " submit('reg',async()=>{const to=$('#reg-mail').value.trim(),r=await call('register',$('#reg-name').value,to);if(r.error)return r;$('#conf-to').textContent=`${to} 로 번호를 보냈습니다. 메일이 안 보이면 스팸함도 확인하세요. 번호는 30분 동안 쓸 수 있습니다.`;gate('conf')});",
 " submit('conf',async()=>{const r=await call('confirmAdmin',$('#conf-code').value);if(r.error)return r;view='settings';$('#conf-code').value='';await enter(r,'conf')});",
 " // 숫자 8자리가 채워지면 버튼을 누르지 않아도 진행한다",

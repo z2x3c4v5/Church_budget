@@ -38,6 +38,23 @@ function checkUpdate() {
   console.log(p.live ? '자동 업데이트가 켜졌습니다. 이제 화면 수정은 저절로 반영됩니다.' : '자동 업데이트가 안 됩니다: ' + p.why);
 }
 
+/** 편집기에서 실행하면 위원 시트의 코드가 쓸 수 있는지 로그로 알려준다. 코드 자체는 남기지 않는다. */
+function checkCodes() {
+  CacheService.getScriptCache().remove('members');
+  const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1, seen = {};
+  (n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues()).forEach((r, i) => {
+    const name = String(r[0]).trim(), code = digits_(r[1]), role = String(r[2]).trim(), bad = [];
+    if (!name && !code && !role) return;
+    if (!name) bad.push('이름이 비어 있음');
+    if (code.length < MIN_CODE || code.length > 8) bad.push('코드가 숫자 ' + code.length + '자리임 (7~8자리여야 함)');
+    if (!['관리자', '재정', '점검'].includes(role)) bad.push('역할 칸이 관리자, 재정, 점검 중 하나가 아님');
+    if (code && seen[code]) bad.push(seen[code] + '님과 코드가 같음');
+    seen[code] = seen[code] || name;
+    console.log((i + 2) + '번째 줄 ' + name + ': ' + (bad.length ? bad.join(', ') : '정상'));
+  });
+  console.log('이 앱이 쓰는 시트: ' + SpreadsheetApp.openById(props_().getProperty('SHEET_ID')).getUrl());
+}
+
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
   return HtmlService.createHtmlOutput(page_().html.replace('CLAIMED=null', 'CLAIMED=' + !!admin_())).setTitle('희망교회 헌금 장부')
@@ -126,7 +143,11 @@ function login(code) {
   return locked_(() => {
     if (Number(CacheService.getScriptCache().get('fails') || 0) >= MAX_FAILS) return { error: 'locked' };
     code = digits_(code);
-    const m = members_().find(m => m.code === code);
+    let m = members_().find(m => m.code === code);
+    if (!m) { // 시트에서 방금 바꾼 코드일 수 있으니 새로 읽어 한 번 더 찾는다
+      CacheService.getScriptCache().remove('members');
+      m = members_().find(m => m.code === code);
+    }
     if (!m) { fail_(); return { error: 'code' }; }
     // 장부까지 한 번에 돌려줘서 기다리는 시간을 줄인다
     const out = issue_(m);
@@ -272,12 +293,12 @@ function read_() {
   return n < 1 ? [] : sh.getRange(2, 1, n, HEAD.length).getValues()
     .map((r, i) => ({ k: String(r[0]), v: String(r[1]), rev: Number(r[2]), by: String(r[3]), at: String(r[4]), row: i + 2 }));
 }
-/** 위원 목록은 5분 동안 기억한다. 앱에서 바꾸면 바로 적용되고, 시트를 직접 고치면 최대 5분 걸린다. */
+/** 위원 목록은 5분 동안 기억한다. 새 코드는 바로 통하고, 시트에서 직접 지운 옛 코드는 최대 5분 뒤에 막힌다. */
 function members_() {
   const cache = CacheService.getScriptCache(), raw = cache.get('members');
   if (raw) return JSON.parse(raw);
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
-  const list = n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
+  const list = n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: digits_(r[1]), role: String(r[2]).trim() }))
     .filter(m => m.name && m.code.length >= MIN_CODE && ['관리자', '재정', '점검'].includes(m.role));
   cache.put('members', JSON.stringify(list), 300);
   return list;
