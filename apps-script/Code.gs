@@ -11,7 +11,7 @@ const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAIL
 
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
-  return HtmlService.createHtmlOutput(PAGE.join('\n')).setTitle('희망교회 헌금 장부')
+  return HtmlService.createHtmlOutput(PAGE.join('\n').replace('CLAIMED=null', 'CLAIMED=' + !!admin_())).setTitle('희망교회 헌금 장부')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -75,6 +75,7 @@ function confirmAdmin(code) {
     if (digits_(code) !== p[2]) { fail_(); return { error: 'code' }; }
     const sh = sheet_(MEMBERS);
     write_(sh, sh.getLastRow() + 1, [[p[0], p[2], '관리자']]);
+    SpreadsheetApp.flush(); cache.remove('members');
     props_().setProperty('ADMIN_EMAIL', p[1]);
     cache.remove('pending');
     return issue_({ name: p[0], code: p[2], role: '관리자' });
@@ -98,7 +99,10 @@ function login(code) {
     code = digits_(code);
     const m = members_().find(m => m.code === code);
     if (!m) { fail_(); return { error: 'code' }; }
-    return issue_(m);
+    // 장부까지 한 번에 돌려줘서 기다리는 시간을 줄인다
+    const out = issue_(m);
+    if (m.role !== '점검') out.data = since_(0);
+    return out;
   });
 }
 
@@ -131,6 +135,7 @@ function team(token, action, name, value) {
       const sh = sheet_(MEMBERS), old = sh.getLastRow() - 1, rows = all.map(m => [m.name, m.code, m.role]);
       while (rows.length < old) rows.push(['', '', '']);
       write_(sh, 2, rows);
+      SpreadsheetApp.flush(); CacheService.getScriptCache().remove('members');
     }
     // 자기 코드를 바꾸면 접속이 끊기지 않게 새 접속표를 준다
     return { list: all, token: renewed ? issue_(renewed).token : null };
@@ -142,11 +147,9 @@ function logout(token) { CacheService.getScriptCache().remove('t_' + token); }
 /** since 번호 이후에 바뀐 자료를 돌려준다. */
 function pull(token, since) {
   if (!session_(token, '재정')) return { error: 'auth' };
-  return locked_(() => {
-    let cursor = 0; const items = [];
-    read_().forEach(r => { cursor = Math.max(cursor, r.rev); if (r.rev > Number(since || 0)) items.push({ k: r.k, v: r.v, rev: r.rev }); });
-    return { cursor: cursor, items: items };
-  });
+  // 바뀐 것이 없으면 시트를 열지 않고 바로 답한다
+  if (Number(since) > 0 && CacheService.getScriptCache().get('rev') === String(since)) return { cursor: Number(since), items: [] };
+  return locked_(() => since_(since));
 }
 
 /** changes: [{k, v, base}] v가 ''이면 삭제. base가 현재 번호와 다르면 덮어쓰지 않고 현재 내용을 돌려준다. */
@@ -170,9 +173,10 @@ function push(token, changes) {
     });
     const cells = k => { const r = map.get(k); return [r.k, r.v, String(r.rev), r.by, r.at]; };
     // 새 줄도 고친 줄도 번호는 최종값으로 한 번만 쓴다
+    if (log.length) CacheService.getScriptCache().remove('rev');
     if (added.length) write_(sh, map.get(added[0]).row, added.map(cells));
     touched.forEach(k => { if (!added.includes(k)) write_(sh, map.get(k).row, [cells(k)]); });
-    if (log.length) { const l = sheet_(LOG); write_(l, l.getLastRow() + 1, log); }
+    if (log.length) { const l = sheet_(LOG); write_(l, l.getLastRow() + 1, log); SpreadsheetApp.flush(); CacheService.getScriptCache().put('rev', String(rev), SESSION_SECONDS); }
     return { results: results };
   });
 }
@@ -196,6 +200,12 @@ function health(token) {
 }
 
 function now_() { return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm:ss'); }
+function since_(since) {
+  let cursor = 0; const items = [];
+  read_().forEach(r => { cursor = Math.max(cursor, r.rev); if (r.rev > Number(since || 0)) items.push({ k: r.k, v: r.v, rev: r.rev }); });
+  CacheService.getScriptCache().put('rev', String(cursor), SESSION_SECONDS);
+  return { cursor: cursor, items: items };
+}
 function props_() { return PropertiesService.getScriptProperties(); }
 function admin_() { return members_().find(m => m.role === '관리자') || null; }
 function code_() { return String(parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 12), 16) % 100000000).padStart(8, '0'); }
@@ -211,8 +221,10 @@ function quota_(key, max) {
 }
 function digits_(s) { return String(s || '').replace(/\D/g, ''); }
 function fail_() { quota_('fails', MAX_FAILS); }
+let book_ = null; // 한 번 실행하는 동안 다시 쓴다
 function sheet_(name) {
-  const s = SpreadsheetApp.openById(props_().getProperty('SHEET_ID')).getSheetByName(name);
+  book_ = book_ || SpreadsheetApp.openById(props_().getProperty('SHEET_ID'));
+  const s = book_.getSheetByName(name);
   if (!s) throw new Error('필요한 시트가 없습니다: ' + name + '');
   return s;
 }
@@ -231,12 +243,17 @@ function read_() {
   return n < 1 ? [] : sh.getRange(2, 1, n, HEAD.length).getValues()
     .map((r, i) => ({ k: String(r[0]), v: String(r[1]), rev: Number(r[2]), by: String(r[3]), at: String(r[4]), row: i + 2 }));
 }
+/** 위원 목록은 5분 동안 기억한다. 앱에서 바꾸면 바로 적용되고, 시트를 직접 고치면 최대 5분 걸린다. */
 function members_() {
+  const cache = CacheService.getScriptCache(), raw = cache.get('members');
+  if (raw) return JSON.parse(raw);
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
-  return n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
+  const list = n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
     .filter(m => m.name && m.code.length >= MIN_CODE && ['관리자', '재정', '점검'].includes(m.role));
+  cache.put('members', JSON.stringify(list), 300);
+  return list;
 }
-/** 매번 위원 시트를 다시 확인하므로 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
+/** 매번 위원 목록과 맞춰 보므로 앱에서 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
 function session_(token, role) {
   const cache = CacheService.getScriptCache(), key = 't_' + String(token || ''), raw = cache.get(key);
   if (!raw) return null;

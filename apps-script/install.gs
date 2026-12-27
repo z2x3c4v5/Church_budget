@@ -11,7 +11,7 @@ const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAIL
 
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
-  return HtmlService.createHtmlOutput(PAGE.join('\n')).setTitle('희망교회 헌금 장부')
+  return HtmlService.createHtmlOutput(PAGE.join('\n').replace('CLAIMED=null', 'CLAIMED=' + !!admin_())).setTitle('희망교회 헌금 장부')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -75,6 +75,7 @@ function confirmAdmin(code) {
     if (digits_(code) !== p[2]) { fail_(); return { error: 'code' }; }
     const sh = sheet_(MEMBERS);
     write_(sh, sh.getLastRow() + 1, [[p[0], p[2], '관리자']]);
+    SpreadsheetApp.flush(); cache.remove('members');
     props_().setProperty('ADMIN_EMAIL', p[1]);
     cache.remove('pending');
     return issue_({ name: p[0], code: p[2], role: '관리자' });
@@ -98,7 +99,10 @@ function login(code) {
     code = digits_(code);
     const m = members_().find(m => m.code === code);
     if (!m) { fail_(); return { error: 'code' }; }
-    return issue_(m);
+    // 장부까지 한 번에 돌려줘서 기다리는 시간을 줄인다
+    const out = issue_(m);
+    if (m.role !== '점검') out.data = since_(0);
+    return out;
   });
 }
 
@@ -131,6 +135,7 @@ function team(token, action, name, value) {
       const sh = sheet_(MEMBERS), old = sh.getLastRow() - 1, rows = all.map(m => [m.name, m.code, m.role]);
       while (rows.length < old) rows.push(['', '', '']);
       write_(sh, 2, rows);
+      SpreadsheetApp.flush(); CacheService.getScriptCache().remove('members');
     }
     // 자기 코드를 바꾸면 접속이 끊기지 않게 새 접속표를 준다
     return { list: all, token: renewed ? issue_(renewed).token : null };
@@ -142,11 +147,9 @@ function logout(token) { CacheService.getScriptCache().remove('t_' + token); }
 /** since 번호 이후에 바뀐 자료를 돌려준다. */
 function pull(token, since) {
   if (!session_(token, '재정')) return { error: 'auth' };
-  return locked_(() => {
-    let cursor = 0; const items = [];
-    read_().forEach(r => { cursor = Math.max(cursor, r.rev); if (r.rev > Number(since || 0)) items.push({ k: r.k, v: r.v, rev: r.rev }); });
-    return { cursor: cursor, items: items };
-  });
+  // 바뀐 것이 없으면 시트를 열지 않고 바로 답한다
+  if (Number(since) > 0 && CacheService.getScriptCache().get('rev') === String(since)) return { cursor: Number(since), items: [] };
+  return locked_(() => since_(since));
 }
 
 /** changes: [{k, v, base}] v가 ''이면 삭제. base가 현재 번호와 다르면 덮어쓰지 않고 현재 내용을 돌려준다. */
@@ -170,9 +173,10 @@ function push(token, changes) {
     });
     const cells = k => { const r = map.get(k); return [r.k, r.v, String(r.rev), r.by, r.at]; };
     // 새 줄도 고친 줄도 번호는 최종값으로 한 번만 쓴다
+    if (log.length) CacheService.getScriptCache().remove('rev');
     if (added.length) write_(sh, map.get(added[0]).row, added.map(cells));
     touched.forEach(k => { if (!added.includes(k)) write_(sh, map.get(k).row, [cells(k)]); });
-    if (log.length) { const l = sheet_(LOG); write_(l, l.getLastRow() + 1, log); }
+    if (log.length) { const l = sheet_(LOG); write_(l, l.getLastRow() + 1, log); SpreadsheetApp.flush(); CacheService.getScriptCache().put('rev', String(rev), SESSION_SECONDS); }
     return { results: results };
   });
 }
@@ -196,6 +200,12 @@ function health(token) {
 }
 
 function now_() { return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm:ss'); }
+function since_(since) {
+  let cursor = 0; const items = [];
+  read_().forEach(r => { cursor = Math.max(cursor, r.rev); if (r.rev > Number(since || 0)) items.push({ k: r.k, v: r.v, rev: r.rev }); });
+  CacheService.getScriptCache().put('rev', String(cursor), SESSION_SECONDS);
+  return { cursor: cursor, items: items };
+}
 function props_() { return PropertiesService.getScriptProperties(); }
 function admin_() { return members_().find(m => m.role === '관리자') || null; }
 function code_() { return String(parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 12), 16) % 100000000).padStart(8, '0'); }
@@ -211,8 +221,10 @@ function quota_(key, max) {
 }
 function digits_(s) { return String(s || '').replace(/\D/g, ''); }
 function fail_() { quota_('fails', MAX_FAILS); }
+let book_ = null; // 한 번 실행하는 동안 다시 쓴다
 function sheet_(name) {
-  const s = SpreadsheetApp.openById(props_().getProperty('SHEET_ID')).getSheetByName(name);
+  book_ = book_ || SpreadsheetApp.openById(props_().getProperty('SHEET_ID'));
+  const s = book_.getSheetByName(name);
   if (!s) throw new Error('필요한 시트가 없습니다: ' + name + '');
   return s;
 }
@@ -231,12 +243,17 @@ function read_() {
   return n < 1 ? [] : sh.getRange(2, 1, n, HEAD.length).getValues()
     .map((r, i) => ({ k: String(r[0]), v: String(r[1]), rev: Number(r[2]), by: String(r[3]), at: String(r[4]), row: i + 2 }));
 }
+/** 위원 목록은 5분 동안 기억한다. 앱에서 바꾸면 바로 적용되고, 시트를 직접 고치면 최대 5분 걸린다. */
 function members_() {
+  const cache = CacheService.getScriptCache(), raw = cache.get('members');
+  if (raw) return JSON.parse(raw);
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
-  return n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
+  const list = n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
     .filter(m => m.name && m.code.length >= MIN_CODE && ['관리자', '재정', '점검'].includes(m.role));
+  cache.put('members', JSON.stringify(list), 300);
+  return list;
 }
-/** 매번 위원 시트를 다시 확인하므로 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
+/** 매번 위원 목록과 맞춰 보므로 앱에서 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
 function session_(token, role) {
   const cache = CacheService.getScriptCache(), key = 't_' + String(token || ''), raw = cache.get(key);
   if (!raw) return null;
@@ -270,7 +287,7 @@ const PAGE = [
 "<meta charset=\"utf-8\">",
 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
 "<title>희망교회 헌금 장부</title>",
-"<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css\" integrity=\"sha384-uR1wgObmx89ZQ4VVXHdzjbDJZ1PvBK01K+E3GebmaBKdZ87qRJvBWPoPbzWeEd5T\" crossorigin=\"anonymous\">",
+"<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css\" integrity=\"sha384-uR1wgObmx89ZQ4VVXHdzjbDJZ1PvBK01K+E3GebmaBKdZ87qRJvBWPoPbzWeEd5T\" crossorigin=\"anonymous\" media=\"print\" onload=\"this.media='all'\">",
 "<style>",
 ":root{--ink:#171d2b;--mute:#5d6678;--line:#e3e6ed;--soft:#f3f5f9;--paper:#fff;--key:#2a4fd0;--key-soft:#e9eefc;--bad:#b3261e;--bad-soft:#fdeceb;--good:#0b7a4b;--good-soft:#e4f5ec;color-scheme:light}",
 "*{box-sizing:border-box}[hidden]{display:none!important}",
@@ -404,6 +421,7 @@ const PAGE = [
 "<script>",
 "'use strict';",
 "const KEY='church-offering-v1';",
+"const CLAIMED=null; // 서버가 페이지를 보낼 때 true/false로 채운다",
 "const SHARED=!!window.google?.script?.run; // Apps Script로 열면 공용 장부, 파일로 열면 이 기기 전용",
 "const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];",
 "const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';');",
@@ -683,7 +701,7 @@ const PAGE = [
 "let base=new Map(),cursor=0,token='',syncing=false,again=false,timer,quiet=0,composing=false,ready=false;",
 "const call=(fn,...a)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a));",
 "const status=t=>{const s=$('#sync');s.textContent=t;s.className=t==='저장됨'?'':t.startsWith('저장 중')?'wait':'bad'};",
-"function queue(ms=1200){status('저장 중…');clearTimeout(timer);timer=setTimeout(sync,ms)}",
+"function queue(ms=1200){status('저장 중…');clearTimeout(timer);timer=setTimeout(()=>sync(),ms)}",
 "function changes(){",
 " const f=flatten(S),put=[],del=[];",
 " for(const[k,v]of f)if(base.get(k)?.v!==v)put.push({k,v,base:base.get(k)?.rev||0});",
@@ -708,7 +726,7 @@ const PAGE = [
 "  else if(mine===was){b.set(i.k,{v:i.v,rev:i.rev});i.v?f.set(i.k,i.v):f.delete(i.k);changed=true}}",
 " if(changed)adopt(f);base=b;",
 "}",
-"async function sync(){",
+"async function sync(first){",
 " if(syncing){again=true;return}",
 " if(!token||locked)return;",
 " syncing=true;again=false;clearTimeout(timer);let next=20000;",
@@ -721,7 +739,7 @@ const PAGE = [
 "   for(const x of r.results){base.set(x.k,{v:x.v,rev:x.rev});if(!x.ok){lost++;x.v?f.set(x.k,x.v):f.delete(x.k)}}",
 "   if(lost){adopt(f);toast(`다른 위원이 먼저 고친 항목 ${lost}건은 저장하지 않고 그 위원의 내용을 불러왔습니다. 확인해 주세요.`)}",
 "  }",
-"  const r=await call('pull',token,cursor);if(r.error)return expired();",
+"  const r=first?.items?first:await call('pull',token,cursor);if(r.error)return expired();",
 "  if(!ready){",
 "   base=new Map(r.items.map(i=>[i.k,{v:i.v,rev:i.rev}]));",
 "   try{S=assemble(new Map(r.items.map(i=>[i.k,i.v])))}catch(e){locked=true;warn('장부 자료에 이상이 있어 입력을 멈췄습니다. 관리자에게 점검을 요청하세요.');gate('wait');waiting('장부 자료에 이상이 있어 열지 못했습니다.',true);return}",
@@ -733,7 +751,7 @@ const PAGE = [
 "  else next=4000;",
 "  status(changes().length?'저장 중…':'저장됨');if(changes().length)next=300;",
 " }catch(e){console.error(e);status('연결 안 됨');next=5000;if(!ready){gate('wait');waiting('장부를 불러오지 못해 다시 시도하고 있습니다. 계속되면 이 화면을 찍어 관리자에게 보내주세요. ('+String(e?.message||e).slice(0,120)+')')}}",
-" finally{syncing=false;if(token&&!locked){clearTimeout(timer);timer=setTimeout(sync,again?300:next)}}",
+" finally{syncing=false;if(token&&!locked){clearTimeout(timer);timer=setTimeout(()=>sync(),again?300:next)}}",
 "}",
 "const loginMsg=m=>$('#login-msg').textContent=m;",
 "const waiting=(m,stop)=>{$('#wait-msg').textContent=m;$('#wait-msg').classList.toggle('stop',!!stop)};",
@@ -774,11 +792,11 @@ const PAGE = [
 "}",
 "if(SHARED){",
 " S.sites=[{id:'none',name:''}];S.types=[{id:'none',name:''}];",
-" const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'잘못된 번호를 여러 번 입력해 10분 동안 접속을 막았습니다.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};",
+" const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'틀린 번호가 10번 들어와서 잠시 막았습니다. 10분 동안 입력하지 말고 기다린 뒤 다시 해 주세요.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};",
 " const submit=(id,fn)=>$('#'+id).onsubmit=async e=>{",
 "  e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;const label=b.textContent;b.disabled=true;b.classList.add('busy');b.textContent={reg:'메일 보내는 중',conf:'번호 확인하는 중',signin:'확인하는 중'}[id];m.textContent='';",
 "  try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다.':MSG[r.error]||'처리하지 못했습니다.'}}",
-"  catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};",
+"  catch(x){console.error(x);if($('#'+id).hidden)gate(id);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요. ('+String(x?.message||x).slice(0,120)+')'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};",
 " const enter=async(r,id)=>{",
 "  if(r.error)return r;",
 "  waiting(id==='conf'?'등록이 끝났습니다. 장부를 여는 중입니다':'장부를 여는 중입니다');gate('wait');",
@@ -787,7 +805,7 @@ const PAGE = [
 "   if(ready){S=clone(DEFAULT);base=new Map();cursor=0;ready=false;$('#app').innerHTML=''}",
 "   const h=await call('health',token);if(h.error)return expired();",
 "   $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);",
-"  }else{$('nav').hidden=false;await sync();if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}",
+"  }else{$('nav').hidden=false;await sync(r.data);if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}",
 " };",
 " submit('signin',async()=>enter(await call('login',$('#code').value)));",
 " submit('reg',async()=>{const to=$('#reg-mail').value.trim(),r=await call('register',$('#reg-name').value,to);if(r.error)return r;$('#conf-to').textContent=`${to} 로 번호를 보냈습니다. 메일이 안 보이면 스팸함도 확인하세요. 번호는 30분 동안 쓸 수 있습니다.`;gate('conf')});",
@@ -797,7 +815,7 @@ const PAGE = [
 " $('#again').onclick=async e=>{const b=e.target,m=$('#conf .msg');b.disabled=true;m.textContent='';try{const r=await call('register',$('#reg-name').value,$('#reg-mail').value.trim());m.textContent=r.error?MSG[r.error]||'처리하지 못했습니다.':'';if(r.ok)toast('메일을 다시 보냈습니다.')}catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}setTimeout(()=>b.disabled=false,20000)};",
 " $('#conf-back').onclick=()=>gate('reg');",
 " $('#forgot').onclick=async()=>{try{const r=await call('resend');loginMsg(r.ok?'관리자로 등록된 메일로 코드를 보냈습니다. 다른 위원은 관리자에게 물어보세요.':MSG[r.error]||'처리하지 못했습니다.')}catch{loginMsg('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}};",
-" const start=async()=>{waiting('장부를 여는 중입니다');gate('wait');try{(await call('status')).claimed?askCode():gate('reg')}catch(e){console.error(e);waiting('연결하지 못했습니다. 페이지를 새로 고쳐 주세요. ('+String(e?.message||e).slice(0,120)+')',true)}};",
+" const start=async()=>{waiting('장부를 여는 중입니다');gate('wait');try{(CLAIMED??(await call('status')).claimed)?askCode():gate('reg')}catch(e){console.error(e);waiting('연결하지 못했습니다. 페이지를 새로 고쳐 주세요. ('+String(e?.message||e).slice(0,120)+')',true)}};",
 " start();",
 " $('#logout').onclick=async()=>{",
 "  if(ready&&changes().length){await sync();if(changes().length&&!await ask('아직 저장하지 못한 내용이 있습니다. 그래도 나갈까요?','나가기',true))return}",

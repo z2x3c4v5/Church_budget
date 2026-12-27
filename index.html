@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>희망교회 헌금 장부</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" integrity="sha384-uR1wgObmx89ZQ4VVXHdzjbDJZ1PvBK01K+E3GebmaBKdZ87qRJvBWPoPbzWeEd5T" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" integrity="sha384-uR1wgObmx89ZQ4VVXHdzjbDJZ1PvBK01K+E3GebmaBKdZ87qRJvBWPoPbzWeEd5T" crossorigin="anonymous" media="print" onload="this.media='all'">
 <style>
 :root{--ink:#171d2b;--mute:#5d6678;--line:#e3e6ed;--soft:#f3f5f9;--paper:#fff;--key:#2a4fd0;--key-soft:#e9eefc;--bad:#b3261e;--bad-soft:#fdeceb;--good:#0b7a4b;--good-soft:#e4f5ec;color-scheme:light}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -138,6 +138,7 @@ dialog{border:0;border-radius:18px;padding:24px;width:min(400px,calc(100vw - 40p
 <script>
 'use strict';
 const KEY='church-offering-v1';
+const CLAIMED=null; // 서버가 페이지를 보낼 때 true/false로 채운다
 const SHARED=!!window.google?.script?.run; // Apps Script로 열면 공용 장부, 파일로 열면 이 기기 전용
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -417,7 +418,7 @@ function assemble(m){
 let base=new Map(),cursor=0,token='',syncing=false,again=false,timer,quiet=0,composing=false,ready=false;
 const call=(fn,...a)=>new Promise((ok,no)=>google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a));
 const status=t=>{const s=$('#sync');s.textContent=t;s.className=t==='저장됨'?'':t.startsWith('저장 중')?'wait':'bad'};
-function queue(ms=1200){status('저장 중…');clearTimeout(timer);timer=setTimeout(sync,ms)}
+function queue(ms=1200){status('저장 중…');clearTimeout(timer);timer=setTimeout(()=>sync(),ms)}
 function changes(){
  const f=flatten(S),put=[],del=[];
  for(const[k,v]of f)if(base.get(k)?.v!==v)put.push({k,v,base:base.get(k)?.rev||0});
@@ -442,7 +443,7 @@ function merge(items){
   else if(mine===was){b.set(i.k,{v:i.v,rev:i.rev});i.v?f.set(i.k,i.v):f.delete(i.k);changed=true}}
  if(changed)adopt(f);base=b;
 }
-async function sync(){
+async function sync(first){
  if(syncing){again=true;return}
  if(!token||locked)return;
  syncing=true;again=false;clearTimeout(timer);let next=20000;
@@ -455,7 +456,7 @@ async function sync(){
    for(const x of r.results){base.set(x.k,{v:x.v,rev:x.rev});if(!x.ok){lost++;x.v?f.set(x.k,x.v):f.delete(x.k)}}
    if(lost){adopt(f);toast(`다른 위원이 먼저 고친 항목 ${lost}건은 저장하지 않고 그 위원의 내용을 불러왔습니다. 확인해 주세요.`)}
   }
-  const r=await call('pull',token,cursor);if(r.error)return expired();
+  const r=first?.items?first:await call('pull',token,cursor);if(r.error)return expired();
   if(!ready){
    base=new Map(r.items.map(i=>[i.k,{v:i.v,rev:i.rev}]));
    try{S=assemble(new Map(r.items.map(i=>[i.k,i.v])))}catch(e){locked=true;warn('장부 자료에 이상이 있어 입력을 멈췄습니다. 관리자에게 점검을 요청하세요.');gate('wait');waiting('장부 자료에 이상이 있어 열지 못했습니다.',true);return}
@@ -467,7 +468,7 @@ async function sync(){
   else next=4000;
   status(changes().length?'저장 중…':'저장됨');if(changes().length)next=300;
  }catch(e){console.error(e);status('연결 안 됨');next=5000;if(!ready){gate('wait');waiting('장부를 불러오지 못해 다시 시도하고 있습니다. 계속되면 이 화면을 찍어 관리자에게 보내주세요. ('+String(e?.message||e).slice(0,120)+')')}}
- finally{syncing=false;if(token&&!locked){clearTimeout(timer);timer=setTimeout(sync,again?300:next)}}
+ finally{syncing=false;if(token&&!locked){clearTimeout(timer);timer=setTimeout(()=>sync(),again?300:next)}}
 }
 const loginMsg=m=>$('#login-msg').textContent=m;
 const waiting=(m,stop)=>{$('#wait-msg').textContent=m;$('#wait-msg').classList.toggle('stop',!!stop)};
@@ -508,11 +509,11 @@ function renderHealth(h){
 }
 if(SHARED){
  S.sites=[{id:'none',name:''}];S.types=[{id:'none',name:''}];
- const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'잘못된 번호를 여러 번 입력해 10분 동안 접속을 막았습니다.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};
+ const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'틀린 번호가 10번 들어와서 잠시 막았습니다. 10분 동안 입력하지 말고 기다린 뒤 다시 해 주세요.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};
  const submit=(id,fn)=>$('#'+id).onsubmit=async e=>{
   e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;const label=b.textContent;b.disabled=true;b.classList.add('busy');b.textContent={reg:'메일 보내는 중',conf:'번호 확인하는 중',signin:'확인하는 중'}[id];m.textContent='';
   try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다.':MSG[r.error]||'처리하지 못했습니다.'}}
-  catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};
+  catch(x){console.error(x);if($('#'+id).hidden)gate(id);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요. ('+String(x?.message||x).slice(0,120)+')'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};
  const enter=async(r,id)=>{
   if(r.error)return r;
   waiting(id==='conf'?'등록이 끝났습니다. 장부를 여는 중입니다':'장부를 여는 중입니다');gate('wait');
@@ -521,7 +522,7 @@ if(SHARED){
    if(ready){S=clone(DEFAULT);base=new Map();cursor=0;ready=false;$('#app').innerHTML=''}
    const h=await call('health',token);if(h.error)return expired();
    $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);
-  }else{$('nav').hidden=false;await sync();if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}
+  }else{$('nav').hidden=false;await sync(r.data);if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}
  };
  submit('signin',async()=>enter(await call('login',$('#code').value)));
  submit('reg',async()=>{const to=$('#reg-mail').value.trim(),r=await call('register',$('#reg-name').value,to);if(r.error)return r;$('#conf-to').textContent=`${to} 로 번호를 보냈습니다. 메일이 안 보이면 스팸함도 확인하세요. 번호는 30분 동안 쓸 수 있습니다.`;gate('conf')});
@@ -531,7 +532,7 @@ if(SHARED){
  $('#again').onclick=async e=>{const b=e.target,m=$('#conf .msg');b.disabled=true;m.textContent='';try{const r=await call('register',$('#reg-name').value,$('#reg-mail').value.trim());m.textContent=r.error?MSG[r.error]||'처리하지 못했습니다.':'';if(r.ok)toast('메일을 다시 보냈습니다.')}catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}setTimeout(()=>b.disabled=false,20000)};
  $('#conf-back').onclick=()=>gate('reg');
  $('#forgot').onclick=async()=>{try{const r=await call('resend');loginMsg(r.ok?'관리자로 등록된 메일로 코드를 보냈습니다. 다른 위원은 관리자에게 물어보세요.':MSG[r.error]||'처리하지 못했습니다.')}catch{loginMsg('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}};
- const start=async()=>{waiting('장부를 여는 중입니다');gate('wait');try{(await call('status')).claimed?askCode():gate('reg')}catch(e){console.error(e);waiting('연결하지 못했습니다. 페이지를 새로 고쳐 주세요. ('+String(e?.message||e).slice(0,120)+')',true)}};
+ const start=async()=>{waiting('장부를 여는 중입니다');gate('wait');try{(CLAIMED??(await call('status')).claimed)?askCode():gate('reg')}catch(e){console.error(e);waiting('연결하지 못했습니다. 페이지를 새로 고쳐 주세요. ('+String(e?.message||e).slice(0,120)+')',true)}};
  start();
  $('#logout').onclick=async()=>{
   if(ready&&changes().length){await sync();if(changes().length&&!await ask('아직 저장하지 못한 내용이 있습니다. 그래도 나갈까요?','나가기',true))return}
