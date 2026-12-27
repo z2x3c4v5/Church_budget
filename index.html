@@ -176,7 +176,7 @@ function renderWeek(){
  const names=[...new Set(Object.values(S.weeks).flatMap(w=>w.rows.map(r=>r.name)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
  $('#app').innerHTML=`<div class="tools"><p class="date">${nice(day)}</p>
  <span class="noprint"><button data-act="move" data-n="-7">지난주</button> <button data-act="move" data-n="7">다음 주</button> <input type="date" id="day" value="${day}" aria-label="장부 날짜"></span>
- <span class="gap"></span><button class="noprint" data-act="copy">지난 명단 불러오기</button><button class="noprint" data-act="print">인쇄</button></div>
+ <span class="gap"></span><button class="noprint ${w.rows.length?'':'main'}" data-act="copy">지난 명단 불러오기</button><button class="noprint" data-act="print">인쇄</button></div>
  <div class="cols"><section><h2>헌금 합계</h2><div id="sum"></div></section>
  <section><h2>현금 맞춰보기</h2><dl><div><dt>전체 헌금</dt><dd id="c-total"></dd></div><div><dt>계좌이체</dt><dd id="c-bank"></dd></div><div><dt>현금 헌금</dt><dd id="c-cash"></dd></div><div><dt>현금 지출</dt><dd id="c-exp"></dd></div></dl>
  ${w.expenses.map(e=>`<div class="exp" data-exp="${e.id}"><input data-f="memo" value="${esc(e.memo)}" placeholder="지출 내역" aria-label="지출 내역"><input class="money" data-f="amount" inputmode="decimal" value="${moneyText(e.amount)}" placeholder="금액" aria-label="지출 금액"><button class="noprint" data-act="delexp" aria-label="지출 삭제">×</button></div>`).join('')}
@@ -204,21 +204,25 @@ function refresh(){
  m.className='msg '+(d===0?'ok':'no');m.textContent=d==null?'':d===0?'장부와 현금이 맞습니다.':`현금이 장부보다 ${won(Math.abs(d))}원 ${d>0?'많습니다':'적습니다'}.`;
 }
 
-function period(){
- const y=+day.slice(0,4),m=+day.slice(5,7),q=Math.floor((m-1)/3)*3+1,end=k=>iso(new Date(y,k,0));
- return{month:[`${y}-${pad(m)}-01`,end(m)],quarter:[`${y}-${pad(q)}-01`,end(q+2)],year:[`${y}-01-01`,`${y}-12-31`]};
-}
+const span=(y,a,b)=>[`${y}-${pad(a)}-01`,iso(new Date(y,b,0))];
+const same=(a,b)=>a.join()===b.join();
 const daysIn=()=>Object.keys(S.weeks).filter(d=>d>=range[0]&&d<=range[1]&&S.weeks[d].rows.some(rowSum)).sort();
 function renderPeriod(){
- range=range||period().month;
- const days=daysIn(),rows=days.flatMap(d=>S.weeks[d].rows),types=typesFor(rows),x=tally(rows),P=period();
+ range=range||span(+day.slice(0,4),1,12);
+ const days=daysIn(),rows=days.flatMap(d=>S.weeks[d].rows),types=typesFor(rows),x=tally(rows),Y=+range[0].slice(0,4);
  const people={};for(const r of rows){if(!rowSum(r))continue;const k=JSON.stringify([r.site,r.name]);(people[k]=people[k]||{site:r.site,name:r.name,rows:[]}).rows.push(r)}
  const list=Object.values(people).map(p=>({...p,t:tally(p.rows)})).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+ const months=Array.from({length:12},(_,i)=>i+1),label=same(range,span(Y,1,12))?`${Y}년 전체`:[1,2,3,4].filter(q=>same(range,span(Y,q*3-2,q*3))).map(q=>`${Y}년 ${q}분기 (${q*3-2}~${q*3}월)`)[0]||months.filter(m=>same(range,span(Y,m,m))).map(m=>`${Y}년 ${m}월`)[0]||`${nice(range[0])} ~ ${nice(range[1])}`;
+ const go=(t,a,b,c='')=>`<button data-act="range" data-y="${Y}" data-a="${a}" data-b="${b}" class="${c||(same(range,span(Y,a,b))?'main':'')}">${t}</button>`;
+ const part=(title,list)=>`<section><h2>${title}</h2><div class="scroll"><table><thead><tr><th>기간</th>${head}</tr></thead><tbody>${list.map(([t,a,b])=>{const[f,l]=span(Y,a,b),k=tally(days.filter(d=>d>=f&&d<=l).flatMap(d=>S.weeks[d].rows));return `<tr><td>${go(t,a,b,'text')}</td>${types.map(y=>cell(k.col[y.id])).join('')}<td class="n"><b>${won(k.total)}</b></td></tr>`}).join('')}</tbody></table></div></section>`;
+ const inside=(a,b)=>{const[f,l]=span(Y,a,b);return f>=range[0]&&l<=range[1]},qs=[1,2,3,4].filter(q=>inside(q*3-2,q*3)).map(q=>[`${q}분기`,q*3-2,q*3]),ms=months.filter(m=>inside(m,m)).map(m=>[`${m}월`,m,m]);
  const head=`${types.map(t=>`<th class="n">${esc(t.name)}</th>`).join('')}<th class="n">합계</th>`;
- $('#app').innerHTML=`<div class="tools noprint">${[['month','월'],['quarter','분기'],['year','연간']].map(([k,l])=>`<button data-act="range" data-k="${k}" ${P[k].join()===range.join()?'class="main"':''}>${l}</button>`).join('')}
- <input type="date" id="from" value="${range[0]}" aria-label="시작일"> ~ <input type="date" id="to" value="${range[1]}" aria-label="종료일"><span class="gap"></span><button data-act="csv" ${rows.length?'':'disabled'}>엑셀용 CSV 저장</button><button data-act="print">인쇄</button></div>
- <p class="date" style="margin-bottom:12px">${nice(range[0])} ~ ${nice(range[1])}</p>
+ $('#app').innerHTML=`<div class="tools noprint"><button data-act="range" data-y="${Y-1}" data-a="1" data-b="12" aria-label="${Y-1}년">‹</button><b class="date" style="margin:0">${Y}년</b><button data-act="range" data-y="${Y+1}" data-a="1" data-b="12" aria-label="${Y+1}년">›</button>
+ ${go('1년 전체',1,12)}${[1,2,3,4].map(q=>go(q+'분기',q*3-2,q*3)).join('')}<span class="gap"></span><button data-act="csv" ${rows.length?'':'disabled'}>엑셀용 CSV 저장</button><button data-act="print">인쇄</button></div>
+ <div class="tools noprint"><span class="note">직접 고르기</span><input type="date" id="from" value="${range[0]}" aria-label="시작일"> ~ <input type="date" id="to" value="${range[1]}" aria-label="종료일"></div>
+ <p class="date" style="margin-bottom:12px">${label}</p>
  ${rows.length?`<section><h2>장소별 합계</h2>${matrix(rows,types)}</section>
+ ${qs.length>1?part('분기별 합계',qs):''}${ms.length>1?part('월별 합계',ms):''}
  <section><h2>날짜별 합계</h2><div class="scroll"><table><thead><tr><th>날짜</th>${head}</tr></thead><tbody>${days.map(d=>{const t=tally(S.weeks[d].rows);return `<tr><td><button class="text" data-act="open" data-d="${d}">${nice(d)}</button></td>${types.map(y=>cell(t.col[y.id])).join('')}<td class="n"><b>${won(t.total)}</b></td></tr>`}).join('')}</tbody></table></div></section>
  <section><h2>개인별 합계</h2><div class="tools noprint"><input id="who" type="search" placeholder="이름 찾기" aria-label="이름 찾기" value="${esc(who)}"></div><div class="scroll"><table><thead><tr><th>이름</th><th>소속</th>${head}</tr></thead><tbody>${list.map(p=>`<tr data-person="${esc(p.name)}"><td>${esc(p.name||'(이름 없음)')}</td><td>${esc(S.sites.find(s=>s.id===p.site).name)}</td>${types.map(y=>cell(p.t.col[y.id])).join('')}<td class="n"><b>${won(p.t.total)}</b></td></tr>`).join('')}</tbody></table></div><p class="note">이름과 소속이 같으면 한 사람으로 합칩니다.</p></section>`
  :'<section><p>이 기간에 입력한 헌금이 없습니다.</p></section>'}`;
@@ -254,7 +258,7 @@ const ACT={
   for(const r of S.weeks[prev].rows)if(r.name&&!have.has(k(r))){have.add(k(r));n++;w.rows.push({id:uid(),site:r.site,name:r.name,method:r.method,memo:'',amounts:{}})}
   save();render();toast(n?`${nice(prev)} 명단에서 ${n}명을 불러왔습니다. 금액은 비어 있습니다.`:'이미 모두 들어 있습니다.');
  },
- range(b){range=period()[b.dataset.k];render()},
+ range(b){range=span(+b.dataset.y,+b.dataset.a,+b.dataset.b);render();scrollTo(0,0)},
  open(b){day=b.dataset.d;view='week';render();scrollTo(0,0)},
  csv(){
   const q=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};

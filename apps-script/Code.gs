@@ -2,6 +2,7 @@
  * 희망교회 헌금 장부 - 서버
  * @OnlyCurrentDoc
  *
+ * 이 파일이나 index.html을 고친 뒤에는 node apps-script/build.js 로 install.gs를 다시 만든다.
  * 이름이 _ 로 끝나지 않는 함수는 웹 화면에서 누구나 부를 수 있다.
  * 새 함수를 추가할 때는 _ 를 붙이거나, 반드시 session_ 으로 권한을 확인한다.
  */
@@ -10,11 +11,12 @@ const HEAD = ['키', '내용', '번호', '위원', '시각'];
 const SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600;
 
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index').setTitle('희망교회 헌금 장부')
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG)) setup();
+  return HtmlService.createHtmlOutput(PAGE.join('\n')).setTitle('희망교회 헌금 장부')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-/** 처음 한 번만 실행한다. 이미 준비된 시트는 건드리지 않는다. */
+/** 웹 앱을 처음 열 때 자동으로 실행된다. 이미 준비된 시트는 건드리지 않는다. */
 function setup() {
   return locked_(() => {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -110,7 +112,7 @@ function health(token) {
 function now_() { return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm:ss'); }
 function sheet_(name) {
   const s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
-  if (!s) throw new Error('처음 설정(setup)이 필요합니다.');
+  if (!s) throw new Error('필요한 시트가 없습니다: ' + name + '');
   return s;
 }
 function locked_(fn) {
