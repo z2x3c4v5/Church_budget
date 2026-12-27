@@ -94,6 +94,7 @@ dialog{border:1px solid var(--ink);padding:22px;width:min(380px,calc(100vw - 40p
 <script>
 'use strict';
 const KEY='church-offering-v1';
+const API=1; // Code.gs의 API와 같아야 자동으로 반영된다. 서버도 함께 바꿀 때만 둘 다 올린다
 const CLAIMED=null; // 서버가 페이지를 보낼 때 true/false로 채운다
 const SHARED=!!window.google?.script?.run; // Apps Script로 열면 공용 장부, 파일로 열면 이 기기 전용
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];

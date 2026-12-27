@@ -9,9 +9,38 @@ const DATA = '자료', MEMBERS = '위원', LOG = '기록';
 const HEAD = ['키', '내용', '번호', '위원', '시각'];
 const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600, MIN_CODE = 7;
 
+// 화면은 저장소의 최신 index.html을 가져와 쓴다. 다시 붙여 넣지 않아도 화면 수정이 반영된다.
+const API = 1, PAGE_URL = 'https://raw.githubusercontent.com/z2x3c4v5/Church_budget/HEAD/index.html';
+
+/** 가져오지 못했거나 이 서버와 맞지 않는 화면이면 함께 붙여 넣은 화면(PAGE)을 쓴다. */
+function page_(fresh) {
+  const cache = CacheService.getScriptCache(), saved = fresh ? null : cache.get('page');
+  if (saved) return { html: saved, live: true };
+  let why = '';
+  try {
+    const res = UrlFetchApp.fetch(PAGE_URL, { muteHttpExceptions: true }), html = res.getContentText('UTF-8');
+    const api = html.match(/^const API=(\d+);/m);
+    if (res.getResponseCode() !== 200) why = '응답 ' + res.getResponseCode();
+    else if (!html.startsWith('<!DOCTYPE html>') || !html.trimEnd().endsWith('</html>') || !api) why = '화면 파일이 온전하지 않음';
+    else if (Number(api[1]) !== API) why = '서버 프로그램(install.gs)도 새로 붙여 넣어야 함';
+    else {
+      try { cache.put('page', html, 300); } catch (e) { console.warn('화면을 기억하지 못함: ' + e.message); }
+      return { html: html, live: true };
+    }
+  } catch (e) { why = e.message; }
+  console.warn('최신 화면을 쓰지 못함: ' + why);
+  return { html: PAGE.join('\n'), live: false, why: why };
+}
+
+/** 편집기에서 한 번 실행한다. 자동 업데이트 권한을 허용하고 되는지 로그로 알려준다. */
+function checkUpdate() {
+  const p = page_(true);
+  console.log(p.live ? '자동 업데이트가 켜졌습니다. 이제 화면 수정은 저절로 반영됩니다.' : '자동 업데이트가 안 됩니다: ' + p.why);
+}
+
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
-  return HtmlService.createHtmlOutput(PAGE.join('\n').replace('CLAIMED=null', 'CLAIMED=' + !!admin_())).setTitle('희망교회 헌금 장부')
+  return HtmlService.createHtmlOutput(page_().html.replace('CLAIMED=null', 'CLAIMED=' + !!admin_())).setTitle('희망교회 헌금 장부')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -378,6 +407,7 @@ const PAGE = [
 "<script>",
 "'use strict';",
 "const KEY='church-offering-v1';",
+"const API=1; // Code.gs의 API와 같아야 자동으로 반영된다. 서버도 함께 바꿀 때만 둘 다 올린다",
 "const CLAIMED=null; // 서버가 페이지를 보낼 때 true/false로 채운다",
 "const SHARED=!!window.google?.script?.run; // Apps Script로 열면 공용 장부, 파일로 열면 이 기기 전용",
 "const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];",
