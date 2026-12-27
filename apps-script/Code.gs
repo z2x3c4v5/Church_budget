@@ -264,15 +264,16 @@ function session_(token, role) {
 }
 function valid_(k, v, map) {
   const p = k.split('|'), live = key => { const r = map.get(key); return !!(r && r.v); };
-  if (!/^([st]\|[\w-]{1,40}|w\|\d{4}-\d\d-\d\d|[re]\|\d{4}-\d\d-\d\d\|[\w-]{1,40})$/.test(k) || v.length > 4000) return false;
+  if (!/^([stm]\|[\w-]{1,40}|w\|\d{4}-\d\d-\d\d|[re]\|\d{4}-\d\d-\d\d\|[\w-]{1,40})$/.test(k) || v.length > 4000) return false;
   if (!v) { // 장부에 쓰인 장소와 헌금 종류는 지울 수 없다
     if (p[0] !== 's' && p[0] !== 't') return true;
-    return !Array.from(map.values()).some(r => { if (r.k[0] !== 'r' || !r.v) return false; const o = JSON.parse(r.v); return p[0] === 's' ? o.site === p[1] : p[1] in o.amounts; });
+    return !Array.from(map.values()).some(r => { if (r.k[0] === 'm' && r.v && p[0] === 's') return JSON.parse(r.v).site === p[1]; if (r.k[0] !== 'r' || !r.v) return false; const o = JSON.parse(r.v); return p[0] === 's' ? o.site === p[1] : p[1] in o.amounts; });
   }
   let o; try { o = JSON.parse(v); } catch (e) { return false; }
   if (!o || typeof o !== 'object') return false;
   const money = x => Number.isSafeInteger(x) && x >= 0, text = x => typeof x === 'string';
   if (p[0] === 's' || p[0] === 't') return text(o.name);
+  if (p[0] === 'm') return text(o.name) && (o.method === 'cash' || o.method === 'bank') && Number.isFinite(o.ord) && live('s|' + o.site); // 명단
   if (p[0] === 'e') return text(o.memo) && money(o.amount);
   if (p[0] === 'w') return Array.isArray(o.extra) && (o.counted === null || money(o.counted));
   return text(o.name) && text(o.memo) && (o.method === 'cash' || o.method === 'bank') && live('s|' + o.site) &&
