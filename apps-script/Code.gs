@@ -7,7 +7,7 @@
  */
 const DATA = '자료', MEMBERS = '위원', LOG = '기록';
 const HEAD = ['키', '내용', '번호', '위원', '시각'];
-const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600;
+const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600, MIN_CODE = 7;
 
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
@@ -102,18 +102,27 @@ function login(code) {
   });
 }
 
-/** 위원 관리: 관리자만. action은 list, add, code(새 코드), remove */
-function team(token, action, name, role) {
-  if (!session_(token, '관리자')) return { error: 'auth' };
+/** 위원 관리: 관리자만. action은 list, add(value=역할), code(새 코드), set(value=직접 정한 코드), remove */
+function team(token, action, name, value) {
+  const me = session_(token, '관리자');
+  if (!me) return { error: 'auth' };
   return locked_(() => {
-    let all = members_(); name = String(name || '').trim();
+    let all = members_(), renewed = null; name = String(name || '').trim();
     if (action !== 'list') {
       const m = all.find(m => m.name === name);
       if (action === 'add') {
         if (!NAME_OK.test(name)) return { error: 'name' };
         if (m) return { error: 'exists' };
-        if (role !== '재정' && role !== '점검') return { error: 'role' };
-        all.push({ name: name, code: code_(), role: role });
+        if (value !== '재정' && value !== '점검') return { error: 'role' };
+        all.push({ name: name, code: code_(), role: value });
+      } else if (action === 'set') {
+        const code = digits_(value);
+        if (!m) return { error: 'none' };
+        if (code.length < MIN_CODE || code.length > 8) return { error: 'short' };
+        if (/^(\d)\1+$/.test(code) || '0123456789'.includes(code) || '9876543210'.includes(code)) return { error: 'weak' };
+        if (all.some(x => x !== m && x.code === code)) return { error: 'used' };
+        m.code = code;
+        if (m.name === me.name) renewed = m;
       } else {
         if (!m || m.role === '관리자') return { error: 'none' };
         if (action === 'code') m.code = code_(); else if (action === 'remove') all = all.filter(x => x !== m);
@@ -123,7 +132,8 @@ function team(token, action, name, role) {
       while (rows.length < old) rows.push(['', '', '']);
       write_(sh, 2, rows);
     }
-    return { list: all };
+    // 자기 코드를 바꾸면 접속이 끊기지 않게 새 접속표를 준다
+    return { list: all, token: renewed ? issue_(renewed).token : null };
   });
 }
 
@@ -224,7 +234,7 @@ function read_() {
 function members_() {
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
   return n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
-    .filter(m => m.name && m.code.length >= 8 && ['관리자', '재정', '점검'].includes(m.role));
+    .filter(m => m.name && m.code.length >= MIN_CODE && ['관리자', '재정', '점검'].includes(m.role));
 }
 /** 매번 위원 시트를 다시 확인하므로 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
 function session_(token, role) {

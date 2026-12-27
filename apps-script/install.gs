@@ -7,7 +7,7 @@
  */
 const DATA = '자료', MEMBERS = '위원', LOG = '기록';
 const HEAD = ['키', '내용', '번호', '위원', '시각'];
-const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600;
+const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600, MIN_CODE = 7;
 
 function doGet() {
   if (!props_().getProperty('SHEET_ID')) setup();
@@ -102,18 +102,27 @@ function login(code) {
   });
 }
 
-/** 위원 관리: 관리자만. action은 list, add, code(새 코드), remove */
-function team(token, action, name, role) {
-  if (!session_(token, '관리자')) return { error: 'auth' };
+/** 위원 관리: 관리자만. action은 list, add(value=역할), code(새 코드), set(value=직접 정한 코드), remove */
+function team(token, action, name, value) {
+  const me = session_(token, '관리자');
+  if (!me) return { error: 'auth' };
   return locked_(() => {
-    let all = members_(); name = String(name || '').trim();
+    let all = members_(), renewed = null; name = String(name || '').trim();
     if (action !== 'list') {
       const m = all.find(m => m.name === name);
       if (action === 'add') {
         if (!NAME_OK.test(name)) return { error: 'name' };
         if (m) return { error: 'exists' };
-        if (role !== '재정' && role !== '점검') return { error: 'role' };
-        all.push({ name: name, code: code_(), role: role });
+        if (value !== '재정' && value !== '점검') return { error: 'role' };
+        all.push({ name: name, code: code_(), role: value });
+      } else if (action === 'set') {
+        const code = digits_(value);
+        if (!m) return { error: 'none' };
+        if (code.length < MIN_CODE || code.length > 8) return { error: 'short' };
+        if (/^(\d)\1+$/.test(code) || '0123456789'.includes(code) || '9876543210'.includes(code)) return { error: 'weak' };
+        if (all.some(x => x !== m && x.code === code)) return { error: 'used' };
+        m.code = code;
+        if (m.name === me.name) renewed = m;
       } else {
         if (!m || m.role === '관리자') return { error: 'none' };
         if (action === 'code') m.code = code_(); else if (action === 'remove') all = all.filter(x => x !== m);
@@ -123,7 +132,8 @@ function team(token, action, name, role) {
       while (rows.length < old) rows.push(['', '', '']);
       write_(sh, 2, rows);
     }
-    return { list: all };
+    // 자기 코드를 바꾸면 접속이 끊기지 않게 새 접속표를 준다
+    return { list: all, token: renewed ? issue_(renewed).token : null };
   });
 }
 
@@ -224,7 +234,7 @@ function read_() {
 function members_() {
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
   return n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
-    .filter(m => m.name && m.code.length >= 8 && ['관리자', '재정', '점검'].includes(m.role));
+    .filter(m => m.name && m.code.length >= MIN_CODE && ['관리자', '재정', '점검'].includes(m.role));
 }
 /** 매번 위원 시트를 다시 확인하므로 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
 function session_(token, role) {
@@ -355,7 +365,7 @@ const PAGE = [
 "/* 알림 */",
 "#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 18px;display:flex;gap:14px;align-items:center;max-width:92vw;width:max-content;z-index:9}#toast button{background:none;color:#fff;border-color:#69738a;min-height:36px}",
 "#warn{background:var(--bad-soft);color:var(--bad);padding:10px 20px;text-align:center;font-weight:600}",
-"dialog{border:0;border-radius:18px;padding:24px;width:min(400px,calc(100vw - 40px));color:var(--ink)}dialog::backdrop{background:#171d2b80}dialog p{font-size:18px;font-weight:600;margin-bottom:20px}dialog div{display:flex;gap:8px}dialog button{flex:1;min-height:50px}",
+"dialog{border:0;border-radius:18px;padding:24px;width:min(400px,calc(100vw - 40px));color:var(--ink)}dialog::backdrop{background:#171d2b80}dialog p{font-size:18px;font-weight:600;margin-bottom:20px}dialog input{width:100%;height:60px;font-size:26px;text-align:center;font-weight:700;letter-spacing:.12em;margin-bottom:16px}dialog div{display:flex;gap:8px}dialog button{flex:1;min-height:50px}",
 "@media(max-width:980px){.cols,.set{grid-template-columns:minmax(0,1fr)}.cols{gap:0}}",
 "@media screen and (max-width:760px){",
 " input,select{font-size:16px}main{padding:14px 14px 100px}section{padding:16px;margin-bottom:14px}.bar{padding:8px 14px;gap:10px;min-height:56px}h1{font-size:17px}.who{gap:10px;font-size:14px}.who button{min-height:38px;padding:4px 12px}#myname{display:none}",
@@ -388,8 +398,8 @@ const PAGE = [
 "<form id=\"reg\" hidden><p class=\"stage\">관리자 등록 1 / 2</p><h2>구글 아이디를 입력하세요</h2><p class=\"note\">재정위원 한 분만, 처음 한 번 등록합니다.</p><label for=\"reg-name\">이름</label><input id=\"reg-name\" required maxlength=\"20\"><label for=\"reg-mail\">구글 아이디 (Gmail 주소)</label><input id=\"reg-mail\" type=\"email\" placeholder=\"example@gmail.com\" autocomplete=\"email\" required><button class=\"main\">확인 번호 받기</button><p class=\"msg no\" role=\"alert\"></p></form>",
 "<form id=\"conf\" hidden><p class=\"stage\">관리자 등록 2 / 2</p><h2>메일로 온 번호를 입력하세요</h2><p class=\"note\" id=\"conf-to\"></p><label for=\"conf-code\">번호 8자리</label><input id=\"conf-code\" class=\"pin\" inputmode=\"numeric\" autocomplete=\"one-time-code\" maxlength=\"12\" placeholder=\"········\" required><button class=\"main\">관리자로 등록</button><p class=\"msg no\" role=\"alert\"></p>",
 "<details><summary>메일이 안 오나요?</summary><p class=\"note\">스팸함과 프로모션함을 먼저 확인하세요. 주소가 틀렸으면 다시 입력하면 됩니다. 여러 번 받아도 번호는 같습니다.</p></details><div class=\"two\"><button type=\"button\" id=\"again\">메일 다시 받기</button><button type=\"button\" id=\"conf-back\">주소 고치기</button></div></form>",
-"<form id=\"signin\" hidden><h2>접속 코드를 입력하세요</h2><label for=\"code\">숫자 8자리</label><input id=\"code\" class=\"pin\" inputmode=\"numeric\" autocomplete=\"off\" maxlength=\"12\" placeholder=\"········\" required><button class=\"main\">들어가기</button><p class=\"msg no\" id=\"login-msg\" role=\"alert\"></p><button type=\"button\" class=\"text\" id=\"forgot\">관리자 코드를 잊었어요</button></form></div></div>",
-"<dialog id=\"ask\"><p></p><div><button value=\"no\">취소</button><button value=\"yes\" class=\"main\"></button></div></dialog>",
+"<form id=\"signin\" hidden><h2>접속 코드를 입력하세요</h2><label for=\"code\">숫자 7~8자리</label><input id=\"code\" class=\"pin\" inputmode=\"numeric\" autocomplete=\"off\" maxlength=\"12\" required><button class=\"main\">들어가기</button><p class=\"msg no\" id=\"login-msg\" role=\"alert\"></p><button type=\"button\" class=\"text\" id=\"forgot\">관리자 코드를 잊었어요</button></form></div></div>",
+"<dialog id=\"ask\"><p></p><input id=\"ask-num\" inputmode=\"numeric\" maxlength=\"8\" autocomplete=\"off\" aria-label=\"새 코드\" hidden><div><button value=\"no\">취소</button><button value=\"yes\" class=\"main\"></button></div></dialog>",
 "<div id=\"toast\" role=\"status\" hidden></div>",
 "<script>",
 "'use strict';",
@@ -463,7 +473,7 @@ const PAGE = [
 "}",
 "const dayName=s=>{const d=toDate(s);return `${d.getMonth()+1}월 ${d.getDate()}일 ${d.getDay()?'일월화수목금토'[d.getDay()]+'요일':'주일'}`};",
 "// 확인 창. 확인을 누르면 true",
-"const ask=(msg,yes,danger)=>new Promise(ok=>{const d=$('#ask'),b=$$('button',d);$('p',d).textContent=msg;b[1].textContent=yes;b[1].classList.toggle('danger',!!danger);d.returnValue='';b.forEach(x=>x.onclick=()=>d.close(x.value));d.onclose=()=>ok(d.returnValue==='yes');d.showModal()});",
+"const ask=(msg,yes,danger,num)=>new Promise(ok=>{const d=$('#ask'),b=$$('button',d);$('p',d).textContent=msg;const i=$('#ask-num');i.hidden=!num;i.value='';i.oninput=()=>i.value=i.value.replace(/\\D/g,'');i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();b[1].click()}};b[1].textContent=yes;b[1].classList.toggle('danger',!!danger);d.returnValue='';b.forEach(x=>x.onclick=()=>d.close(x.value));d.onclose=()=>{ok(d.returnValue==='yes'&&(num?i.value:true));i.value=''};d.showModal()});",
 "let toastTimer;",
 "function toast(msg,undo){",
 " const t=$('#toast');t.innerHTML=`<span>${esc(msg)}</span>`;",
@@ -732,7 +742,7 @@ const PAGE = [
 "function renderTeam(){",
 " const box=$('#team');if(!box)return;",
 " box.innerHTML=`<h2>위원 관리</h2><p class=\"note\">위원에게 이 페이지 주소와 본인 코드를 전하세요. 점검 역할은 이름과 금액을 볼 수 없습니다.</p>",
-" ${mates?mates.map(m=>`<div class=\"mem\" data-name=\"${esc(m.name)}\"><b>${esc(m.name)}</b><span class=\"tag\">${esc(m.role)}</span><code>${esc(m.code.replace(/^(.{4})(.{4})$/,'$1 $2'))}</code><span class=\"gap\"></span><button data-act=\"copycode\" data-code=\"${esc(m.code)}\">복사</button>${m.role==='관리자'?'':'<button data-act=\"mate\" data-do=\"code\">새 코드</button><button class=\"danger\" data-act=\"mate\" data-do=\"remove\">삭제</button>'}</div>`).join(''):'<p class=\"note\">불러오는 중…</p>'}",
+" ${mates?mates.map(m=>`<div class=\"mem\" data-name=\"${esc(m.name)}\"><b>${esc(m.name)}</b><span class=\"tag\">${esc(m.role)}</span><code>${esc(m.code.replace(/^(.{4})(.{4})$/,'$1 $2'))}</code><span class=\"gap\"></span><button data-act=\"copycode\" data-code=\"${esc(m.code)}\">복사</button><button data-act=\"mate\" data-do=\"set\">코드 정하기</button>${m.role==='관리자'?'':'<button data-act=\"mate\" data-do=\"code\">무작위 코드</button><button class=\"danger\" data-act=\"mate\" data-do=\"remove\">삭제</button>'}</div>`).join(''):'<p class=\"note\">불러오는 중…</p>'}",
 " <div class=\"row\"><input id=\"mate-name\" placeholder=\"위원 이름\" aria-label=\"위원 이름\" maxlength=\"20\" value=\"${esc(newMate.name)}\"><select id=\"mate-role\" aria-label=\"역할\"><option>재정</option><option ${newMate.role==='점검'?'selected':''}>점검</option></select><button class=\"main\" data-act=\"mate\" data-do=\"add\">위원 추가</button></div>`;",
 " if(!mates)team('list');",
 "}",
@@ -740,15 +750,17 @@ const PAGE = [
 " $$('#team button').forEach(b=>b.disabled=true);",
 " try{const x=await call('team',token,act,name||'',r||'');",
 "  if(x.error==='auth')return expired();",
-"  if(x.error)return toast({name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',exists:'이미 있는 이름입니다.'}[x.error]||'처리하지 못했습니다.');",
+"  if(x.error)return toast({name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',exists:'이미 있는 이름입니다.',short:'코드는 숫자 7자리나 8자리로 정해 주세요.',weak:'같은 숫자만 쓰거나 차례로 이어지는 번호는 쓸 수 없습니다.',used:'이 코드는 쓸 수 없습니다. 다른 번호로 정해 주세요.'}[x.error]||'처리하지 못했습니다.');",
+"  if(x.token)token=x.token;",
 "  mates=x.list;if(act==='add')newMate={name:'',role:'재정'};renderTeam();",
-"  if(act==='add')toast(`${name}님의 코드를 만들었습니다.`);if(act==='code')toast(`${name}님의 코드를 바꿨습니다. 이전 코드는 막혔습니다.`);if(act==='remove')toast(`${name}님을 삭제했습니다.`);",
+"  if(act==='add')toast(`${name}님의 코드를 만들었습니다.`);if(act==='set')toast(`${name}님의 코드를 정했습니다. 이전 코드는 막혔습니다.`);if(act==='code')toast(`${name}님의 코드를 바꿨습니다. 이전 코드는 막혔습니다.`);if(act==='remove')toast(`${name}님을 삭제했습니다.`);",
 " }catch(e){console.error(e);toast('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}",
 " finally{$$('#team button').forEach(b=>b.disabled=false)}",
 "}",
 "ACT.copycode=async b=>{const t=b.dataset.code;let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch{const i=document.createElement('input');i.value=t;document.body.append(i);i.select();ok=document.execCommand('copy');i.remove()}toast(ok?'코드를 복사했습니다.':'복사하지 못했습니다. 코드를 직접 적어 주세요.')};",
 "ACT.mate=async b=>{const d=b.dataset.do,n=b.closest('.mem')?.dataset.name;",
 " if(d==='add')return newMate.name.trim()?team('add',newMate.name.trim(),newMate.role):$('#mate-name').focus();",
+" if(d==='set'){const c=await ask(`${n}님이 쓸 코드를 숫자 7~8자리로 정하세요.`,'정하기',false,true);if(c)team('set',n,c);return}",
 " if(await ask(d==='code'?`${n}님의 코드를 새로 만들까요? 이전 코드는 바로 막힙니다.`:`${n}님을 삭제할까요? 입력한 헌금 기록은 남습니다.`,d==='code'?'새로 만들기':'삭제',d==='remove'))team(d,n)};",
 "document.addEventListener('input',e=>{if(e.target.id==='mate-name')newMate.name=e.target.value;if(e.target.id==='mate-role')newMate.role=e.target.value});",
 "function expired(){token='';askCode('접속이 끝났습니다. 코드를 다시 입력하세요.'+(changes().length?' 저장하지 못한 내용은 접속하면 저장됩니다.':''))}",
