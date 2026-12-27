@@ -5,28 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>희망교회 헌금 장부</title>
 <style>
-:root{--ink:#17231f;--mute:#5b6a64;--line:#d5ddd9;--soft:#f1f5f3;--paper:#fff;--key:#17604a;--key-soft:#e3f0ea;--bad:#ab2f1f;--bad-soft:#fbeae7;color-scheme:light}
+:root{--ink:#17231f;--mute:#5b6a64;--line:#d5ddd9;--soft:#f1f5f3;--paper:#fff;--key:#17604a;--deep:#103d30;--key-soft:#e3f0ea;--bad:#ab2f1f;--bad-soft:#fbeae7;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;background:var(--soft);color:var(--ink);font:16px/1.5 Pretendard,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;word-break:keep-all}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--line);background:var(--paper);border-radius:6px;padding:7px 13px;white-space:nowrap}
+button{min-height:42px;cursor:pointer;border:1px solid var(--line);background:var(--paper);border-radius:6px;padding:7px 13px;white-space:nowrap}
 button:hover{border-color:var(--key)}
 button.main{background:var(--key);border-color:var(--key);color:#fff}
 button.text{border:0;background:none;color:var(--key);padding:6px 4px}
 :focus-visible{outline:2px solid var(--key);outline-offset:1px}
 input,select{border:1px solid var(--line);border-radius:6px;background:var(--paper);padding:7px 9px;min-width:0}
-header{background:var(--paper);border-bottom:1px solid var(--line)}
+header{background:var(--deep);color:#fff}
 .bar{max-width:1240px;margin:auto;padding:12px 20px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center}
 h1{font-size:20px;margin:0}
 nav{display:flex;gap:4px}
-nav button{border-color:transparent}
-nav button[aria-current=page]{background:var(--key-soft);color:var(--key);font-weight:700}
+nav button{border-color:transparent;background:none;color:#d7e8e0}nav button:hover{border-color:#6f9c8b}
+nav button[aria-current=page]{background:#fff;color:var(--deep);font-weight:700}header :focus-visible{outline-color:#fff}
 main{max-width:1240px;margin:auto;padding:20px}
 h2{font-size:18px;margin:0 0 10px}
-section{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:18px;min-width:0}
+section{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px;min-width:0}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
 .tools .gap{flex:1}
 .date{font-size:22px;font-weight:700;margin:0 8px 0 0}
+#hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+#hero div{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 18px;min-width:0}#hero span{display:block;color:var(--mute);font-size:15px}#hero b{font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#hero .all{background:var(--key);border-color:var(--key);color:#fff}#hero .all span{color:#dcece5}#hero .all b{font-size:30px;line-height:1.25}
+.empty{background:var(--key-soft);border-radius:10px;padding:16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}.empty p{margin:0}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
@@ -62,17 +66,37 @@ dl .sum dt{color:var(--ink);font-weight:700}
 label.chk{display:inline-flex;gap:6px;align-items:center;margin-right:10px}
 label.chk input{width:18px;height:18px;accent-color:var(--key)}
 .item{display:flex;gap:8px;align-items:center;margin:6px 0}.item input[type=text]{width:200px}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:10px 16px;display:flex;gap:14px;align-items:center;max-width:92vw;z-index:9}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:10px 16px;display:flex;gap:14px;align-items:center;max-width:92vw;width:max-content;z-index:9}
 #toast[hidden]{display:none}#toast button{background:none;color:#fff;border-color:#8a9a93}
-.who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:15px;color:var(--mute)}.who[hidden],[hidden]{display:none!important}
-#login{position:fixed;inset:0;background:var(--soft);display:grid;place-items:center;padding:20px;z-index:8}
-#login form{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:28px;width:min(360px,100%)}
-#login input{width:100%;font-size:20px;margin:6px 0 12px}#login button{width:100%;margin-top:4px}
+.who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:15px;color:#d7e8e0}.who button{background:none;border-color:#6f9c8b}#myname{color:#fff;font-weight:700}.who[hidden],[hidden]{display:none!important}
+#login{position:fixed;inset:0;background:var(--deep);display:grid;place-items:center;padding:20px;z-index:8;overflow:auto}
+.gate{width:min(420px,100%)}.brand{color:#cfe3da;margin:0 0 18px;font-size:17px;text-align:center}.brand b{display:block;color:#fff;font-size:34px;line-height:1.2}
+#login form,#wait{background:var(--paper);border-radius:14px;padding:28px 26px}
+#login h2{font-size:22px;margin:0 0 4px}.step{color:var(--key);font-weight:700;margin:0 0 4px;font-size:15px}
+#login label{display:block;margin:14px 0 4px;font-weight:600}
+#login input{width:100%;font-size:18px;height:52px;padding:0 14px}
+#login .pin{font-size:30px;height:66px;text-align:center;letter-spacing:.18em;font-weight:700;font-variant-numeric:tabular-nums}
+#login form button{width:100%;min-height:48px;margin-top:10px}#login form button.main{min-height:54px;font-size:18px;font-weight:700;margin-top:16px}
+#login details{margin-top:14px}summary{cursor:pointer;color:var(--key)}.two{display:flex;gap:8px}
+.spin{margin:0;text-align:center;font-size:18px}.spin::before,button.busy::before{content:"";display:inline-block;width:.95em;height:.95em;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:.55em;vertical-align:-.12em;animation:s .8s linear infinite}
+.spin.stop::before{display:none}button:disabled{opacity:.75;cursor:default}@keyframes s{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin::before,button.busy::before{animation-duration:4s}}
 .mem{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.mem b{min-width:90px}.mem code{font-size:18px;letter-spacing:1px}
 #warn{background:var(--bad-soft);color:var(--bad);padding:10px 20px;text-align:center}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr);gap:0}main{padding:12px}section{padding:14px}.bar{padding:10px 14px}}
-@media(max-width:600px){.ledger .name{width:112px}#sum th,#sum td{padding:9px 5px;font-size:14px}#sum tr>:last-child{position:sticky;right:0;background:var(--paper);border-left:1px solid var(--line)}input,select{font-size:16px}nav button{padding:7px 10px}}
-@media print{@page{margin:12mm}body{background:#fff;font-size:11px}header,#login,.noprint,#toast,#warn{display:none!important}main{padding:0;max-width:none}section{border:0;padding:0;margin-bottom:14px}.cols{display:block}.scroll{overflow:visible}th,td{padding:4px 5px}.ledger input,.ledger select{background:none;border:0;padding:2px;appearance:none;font-size:11px}.ledger{table-layout:fixed}.ledger th:first-child{width:21%}.ledger tr>:nth-last-child(2){width:23%}.ledger .name,.ledger .amt,.ledger .memo,.ledger select.way{width:100%}.exp input,#counted{border:0;padding:2px 0;font-size:11px}.ledger tr{break-inside:avoid}}
+@media screen and (max-width:680px){input,select{font-size:16px}
+.bar{gap:8px}h1{font-size:18px}.who{gap:8px}nav{order:3;width:100%}nav button{flex:1;padding:7px 4px}
+#hero{grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px}#hero div{padding:10px 12px}#hero .all{grid-column:1/-1}#hero b{font-size:16px}#hero span{font-size:14px}
+#sum th,#sum td{padding:9px 5px;font-size:14px}#sum tr>:last-child{position:sticky;right:0;background:var(--paper);border-left:1px solid var(--line)}
+.ledger,.ledger tbody{display:block}.ledger thead,.ledger .grp td:not([data-sub=sum]){display:none}
+.ledger tr{display:block}.ledger tr>:first-child{position:static}
+.ledger .grp{display:flex;justify-content:space-between;background:var(--key-soft);border-radius:8px;padding:4px 6px;margin:14px 0 8px;font-size:18px}.ledger .grp>*{border:0;padding:6px 8px}
+.ledger tr[data-row]{display:grid;grid-template-columns:1fr 1fr;gap:8px;position:relative;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.ledger tr[data-row] td{display:block;border:0;padding:0;min-width:0}.ledger tr[data-row] td:first-child{padding-right:44px;grid-column:1/-1}
+.ledger td[data-l]::before{content:attr(data-l);display:block;font-size:14px;color:var(--mute)}
+.ledger input.name,.ledger input.amt,.ledger input.memo,.ledger select.way,.ledger select.site{width:100%;min-height:44px}.ledger .name{font-size:18px;font-weight:700}
+.ledger td.rs{order:9;grid-column:1/-1;display:flex!important;justify-content:space-between;font-weight:700;font-size:18px}.ledger td.rs::before{font-size:16px!important}
+.ledger td.memocell{grid-column:1/-1}.ledger td.delcell{position:absolute;top:12px;right:8px}.ledger .del{min-width:44px;font-size:22px}}
+@media print{@page{margin:12mm}body{background:#fff;font-size:11px}header,#login,#hero,.noprint,#toast,#warn{display:none!important}main{padding:0;max-width:none}section{border:0;padding:0;margin-bottom:14px}.cols{display:block}.scroll{overflow:visible}th,td{padding:4px 5px}.ledger input,.ledger select{background:none;border:0;padding:2px;appearance:none;font-size:11px}.ledger{table-layout:fixed}.ledger th:first-child{width:21%}.ledger tr>:nth-last-child(2){width:23%}.ledger .name,.ledger .amt,.ledger .memo,.ledger select.way{width:100%}.exp input,#counted{border:0;padding:2px 0;font-size:11px}.ledger tr{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -81,10 +105,12 @@ label.chk input{width:18px;height:18px;accent-color:var(--key)}
 <nav><button data-view="week">주간 장부</button><button data-view="period">기간 조회</button><button data-view="settings">설정·백업</button></nav>
 <div class="who" id="me" hidden><span id="myname"></span><span id="sync" role="status"></span><button id="logout">나가기</button></div></div></header>
 <main id="app"></main>
-<div id="login" hidden><p class="note" id="wait">장부를 여는 중입니다…</p>
-<form id="reg" hidden><h2>관리자 등록</h2><p class="note">처음 한 번만 합니다. 재정위원 한 분의 구글 아이디(Gmail)로 확인 번호를 보내드립니다.</p><label for="reg-name">이름</label><input id="reg-name" required maxlength="20"><label for="reg-mail">구글 아이디 (Gmail 주소)</label><input id="reg-mail" type="email" placeholder="example@gmail.com" autocomplete="email" required><button class="main">확인 번호 받기</button><p class="msg no" role="alert"></p></form>
-<form id="conf" hidden><h2>확인 번호 입력</h2><p class="note" id="conf-to"></p><label for="conf-code">메일로 받은 번호 8자리</label><input id="conf-code" inputmode="numeric" autocomplete="one-time-code" required><button class="main">관리자로 등록</button><p class="msg no" role="alert"></p><button type="button" class="text" id="conf-back">메일 주소 다시 입력</button></form>
-<form id="signin" hidden><h2>희망교회 헌금 장부</h2><label for="code">접속 코드</label><input id="code" type="password" autocomplete="off" required><button class="main">들어가기</button><p class="msg no" id="login-msg" role="alert"></p><button type="button" class="text" id="forgot">관리자 코드를 잊었어요</button></form></div>
+<div id="login" hidden><div class="gate"><p class="brand">희망교회<b>헌금 장부</b></p>
+<div id="wait"><p class="spin" id="wait-msg" role="status">장부를 여는 중입니다</p></div>
+<form id="reg" hidden><p class="step">관리자 등록 1 / 2</p><h2>구글 아이디를 입력하세요</h2><p class="note">재정위원 한 분만, 처음 한 번 등록합니다.</p><label for="reg-name">이름</label><input id="reg-name" required maxlength="20"><label for="reg-mail">구글 아이디 (Gmail 주소)</label><input id="reg-mail" type="email" placeholder="example@gmail.com" autocomplete="email" required><button class="main">확인 번호 받기</button><p class="msg no" role="alert"></p></form>
+<form id="conf" hidden><p class="step">관리자 등록 2 / 2</p><h2>메일로 온 번호를 입력하세요</h2><p class="note" id="conf-to"></p><label for="conf-code">번호 8자리</label><input id="conf-code" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="········" required><button class="main">관리자로 등록</button><p class="msg no" role="alert"></p>
+<details><summary>메일이 안 오나요?</summary><p class="note">스팸함과 프로모션함을 먼저 확인하세요. 주소가 틀렸으면 다시 입력하면 됩니다. 여러 번 받아도 번호는 같습니다.</p></details><div class="two"><button type="button" id="again">메일 다시 받기</button><button type="button" id="conf-back">주소 고치기</button></div></form>
+<form id="signin" hidden><h2>접속 코드를 입력하세요</h2><label for="code">숫자 8자리</label><input id="code" class="pin" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="········" required><button class="main">들어가기</button><p class="msg no" id="login-msg" role="alert"></p><button type="button" class="text" id="forgot">관리자 코드를 잊었어요</button></form></div></div>
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -180,7 +206,7 @@ function renderWeek(){
  const names=[...new Set(Object.values(S.weeks).flatMap(w=>w.rows.map(r=>r.name)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
  $('#app').innerHTML=`<div class="tools"><p class="date">${nice(day)}</p>
  <span class="noprint"><button data-act="move" data-n="-7">지난주</button> <button data-act="move" data-n="7">다음 주</button> <input type="date" id="day" value="${day}" aria-label="장부 날짜"></span>
- <span class="gap"></span><button class="noprint ${w.rows.length?'':'main'}" data-act="copy">지난 명단 불러오기</button><button class="noprint" data-act="print">인쇄</button></div>
+ <span class="gap"></span><button class="noprint" ${w.rows.length?'':'hidden'} data-act="copy">지난 명단 불러오기</button><button class="noprint" data-act="print">인쇄</button></div><div id="hero"></div>
  <div class="cols"><section><h2>헌금 합계</h2><div id="sum"></div></section>
  <section><h2>현금 맞춰보기</h2><dl><div><dt>전체 헌금</dt><dd id="c-total"></dd></div><div><dt>계좌이체</dt><dd id="c-bank"></dd></div><div><dt>현금 헌금</dt><dd id="c-cash"></dd></div><div><dt>현금 지출</dt><dd id="c-exp"></dd></div></dl>
  ${w.expenses.map(e=>`<div class="exp" data-exp="${e.id}"><input data-f="memo" value="${esc(e.memo)}" placeholder="지출 내역" aria-label="지출 내역"><input class="money" data-f="amount" inputmode="decimal" value="${moneyText(e.amount)}" placeholder="금액" aria-label="지출 금액"><button class="noprint" data-act="delexp" aria-label="지출 삭제">×</button></div>`).join('')}
@@ -188,18 +214,20 @@ function renderWeek(){
  <dl><div class="sum"><dt>남아야 할 현금</dt><dd id="c-left"></dd></div><div><dt><label for="counted">실제로 센 현금</label></dt><dd><input id="counted" class="money" inputmode="decimal" value="${w.counted==null?'':w.counted?moneyText(w.counted):'0'}"></dd></div></dl><p class="msg" id="c-msg" role="status"></p></section></div>
  <section><h2>이름별 입력</h2><div class="tools noprint"><span>절기헌금</span>${specials.map(t=>`<label class="chk"><input type="checkbox" data-extra="${t.id}" ${types.includes(t)?'checked':''}>${esc(t.name)}</label>`).join('')}<span class="gap"></span>
  <label class="chk"><input type="checkbox" id="thousand" ${S.thousand?'checked':''}>천 원 단위로 입력 (10 → 10,000)</label></div>
+ ${w.rows.length?'':'<div class="empty noprint"><p><b>아직 입력한 헌금이 없습니다.</b><br>지난 명단을 불러오면 금액만 적으면 됩니다.</p><button class="main" data-act="copy">지난 명단 불러오기</button></div>'}
  <datalist id="names">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
  <div class="scroll"><table class="ledger"><thead><tr><th>이름</th>${types.map(t=>`<th class="n">${esc(t.name)}</th>`).join('')}<th class="n">합계</th><th>방법</th><th class="noprint">소속</th><th>메모</th><th class="noprint"></th></tr></thead>
  ${S.sites.map(s=>`<tbody data-site="${s.id}"><tr class="grp"><th>${esc(s.name)}</th>${types.map(t=>`<td class="n" data-sub="${t.id}"></td>`).join('')}<td class="n" data-sub="sum"></td><td></td><td class="noprint"></td><td></td><td class="noprint"></td></tr>
- ${w.rows.filter(r=>r.site===s.id).map(r=>`<tr data-row="${r.id}"><td><input class="name" data-f="name" list="names" value="${esc(r.name)}" placeholder="이름" aria-label="이름"></td>${types.map(t=>`<td><input class="amt money" data-t="${t.id}" inputmode="decimal" value="${moneyText(r.amounts[t.id])}" aria-label="${esc(t.name)}"></td>`).join('')}<td class="n rs">${won(rowSum(r))}</td>
- <td><select class="way" data-f="method" aria-label="방법"><option value="cash">현금</option><option value="bank" ${r.method==='bank'?'selected':''}>이체</option></select></td>
- <td class="noprint"><select class="site" data-f="site" aria-label="소속">${S.sites.map(x=>`<option value="${x.id}" ${x.id===r.site?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
- <td><input class="memo" data-f="memo" value="${esc(r.memo)}" aria-label="메모"></td><td class="noprint"><button class="del" data-act="delrow" aria-label="${esc(r.name||'이 줄')} 삭제">×</button></td></tr>`).join('')}
+ ${w.rows.filter(r=>r.site===s.id).map(r=>`<tr data-row="${r.id}"><td><input class="name" data-f="name" list="names" value="${esc(r.name)}" placeholder="이름" aria-label="이름"></td>${types.map(t=>`<td data-l="${esc(t.name)}"><input class="amt money" data-t="${t.id}" inputmode="decimal" value="${moneyText(r.amounts[t.id])}" aria-label="${esc(t.name)}"></td>`).join('')}<td class="n rs" data-l="합계">${won(rowSum(r))}</td>
+ <td data-l="방법"><select class="way" data-f="method" aria-label="방법"><option value="cash">현금</option><option value="bank" ${r.method==='bank'?'selected':''}>이체</option></select></td>
+ <td class="noprint" data-l="소속"><select class="site" data-f="site" aria-label="소속">${S.sites.map(x=>`<option value="${x.id}" ${x.id===r.site?'selected':''}>${esc(x.name)}</option>`).join('')}</select></td>
+ <td class="memocell" data-l="메모"><input class="memo" data-f="memo" value="${esc(r.memo)}" aria-label="메모"></td><td class="noprint delcell"><button class="del" data-act="delrow" aria-label="${esc(r.name||'이 줄')} 삭제">×</button></td></tr>`).join('')}
  <tr class="noprint"><td><button class="text" data-act="addrow">+ 이름 추가</button></td><td colspan="${types.length+5}"></td></tr></tbody>`).join('')}</table></div></section>`;
  refresh();
 }
 function refresh(){
  const w=peek(),x=tally(w.rows),exp=w.expenses.reduce((a,e)=>a+e.amount,0),left=x.cash-exp;
+ $('#hero').innerHTML=`<div class="all"><span>전체 합계</span><b>${won(x.total)}원</b></div>`+S.sites.map(s=>`<div><span>${esc(s.name)}</span><b>${won(x.m[s.id].sum)}</b></div>`).join('');
  $('#sum').innerHTML=matrix(w.rows,weekTypes());
  $$('[data-site]').forEach(b=>$$('[data-sub]',b).forEach(c=>c.textContent=won(x.m[b.dataset.site][c.dataset.sub])));
  $$('[data-row]').forEach(tr=>$('.rs',tr).textContent=won(rowSum(w.rows.find(r=>r.id===tr.dataset.row))));
@@ -389,15 +417,16 @@ async function sync(){
   const r=await call('pull',token,cursor);if(r.error)return expired();
   if(!ready){
    base=new Map(r.items.map(i=>[i.k,{v:i.v,rev:i.rev}]));
-   try{S=assemble(new Map(r.items.map(i=>[i.k,i.v])))}catch(e){locked=true;warn('장부 자료에 이상이 있어 입력을 멈췄습니다. 관리자에게 점검을 요청하세요.');return}
+   try{S=assemble(new Map(r.items.map(i=>[i.k,i.v])))}catch(e){locked=true;warn('장부 자료에 이상이 있어 입력을 멈췄습니다. 관리자에게 점검을 요청하세요.');gate('wait');waiting('장부 자료에 이상이 있어 열지 못했습니다.',true);return}
    ready=true;cursor=r.cursor;$('#login').hidden=true;$('#code').value='';render();
   }else if(!busy()){merge(r.items);cursor=r.cursor}
   else next=4000;
   status(changes().length?'저장 중…':'저장됨');if(changes().length)next=300;
- }catch(e){console.error(e);status('연결 안 됨, 다시 시도 중');next=5000;if(!ready)loginMsg('장부를 불러오지 못해 다시 시도하고 있습니다.')}
+ }catch(e){console.error(e);status('연결 안 됨, 다시 시도 중');next=5000;if(!ready){gate('wait');waiting('장부를 불러오지 못해 다시 시도하고 있습니다. 계속되면 이 화면을 찍어 관리자에게 보내주세요. ('+String(e?.message||e).slice(0,120)+')')}}
  finally{syncing=false;if(token&&!locked){clearTimeout(timer);timer=setTimeout(sync,again?300:next)}}
 }
 const loginMsg=m=>$('#login-msg').textContent=m;
+const waiting=(m,stop)=>{$('#wait-msg').textContent=m;$('#wait-msg').classList.toggle('stop',!!stop)};
 const gate=id=>{$('#login').hidden=false;$('#wait').hidden=id!=='wait';$$('#login form').forEach(f=>f.hidden=f.id!==id);if(id!=='wait')$('#'+id+' input').focus()};
 function askCode(m){gate('signin');loginMsg(m||'')}
 function renderTeam(){
@@ -408,12 +437,14 @@ function renderTeam(){
  if(!mates)team('list');
 }
 async function team(act,name,r){
+ $$('#team button').forEach(b=>b.disabled=true);
  try{const x=await call('team',token,act,name||'',r||'');
   if(x.error==='auth')return expired();
   if(x.error)return toast({name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',exists:'이미 있는 이름입니다.'}[x.error]||'처리하지 못했습니다.');
   mates=x.list;if(act==='add')newMate.name='';renderTeam();
   if(act==='add')toast(`${name}님의 코드를 만들었습니다.`);if(act==='code')toast(`${name}님의 코드를 바꿨습니다. 이전 코드는 막혔습니다.`);if(act==='remove')toast(`${name}님을 삭제했습니다.`);
  }catch(e){console.error(e);toast('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}
+ finally{$$('#team button').forEach(b=>b.disabled=false)}
 }
 ACT.mate=b=>{const d=b.dataset.do,n=b.closest('.mem')?.dataset.name;
  if(d==='add')return newMate.name.trim()?team('add',newMate.name.trim(),newMate.role):$('#mate-name').focus();
@@ -430,26 +461,30 @@ function renderHealth(h){
 }
 if(SHARED){
  S.sites=[{id:'none',name:''}];S.types=[{id:'none',name:''}];
- const MSG={locked:'잘못된 번호를 여러 번 입력해 10분 동안 접속을 막았습니다.',code:'번호가 맞지 않습니다.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};
+ const MSG={mail:'메일을 보내지 못했습니다. 프로그램을 설치한 분에게 메일 보내기 권한을 확인해 달라고 하세요.',locked:'잘못된 번호를 여러 번 입력해 10분 동안 접속을 막았습니다.',code:'번호가 맞지 않습니다. 가장 최근에 온 메일의 번호인지 확인하세요.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};
  const submit=(id,fn)=>$('#'+id).onsubmit=async e=>{
-  e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;b.disabled=true;m.textContent='';
+  e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;const label=b.textContent;b.disabled=true;b.classList.add('busy');b.textContent={reg:'메일 보내는 중',conf:'번호 확인하는 중',signin:'확인하는 중'}[id];m.textContent='';
   try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다.':MSG[r.error]||'처리하지 못했습니다.'}}
-  catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}finally{b.disabled=false}};
- const enter=async r=>{
+  catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}finally{b.disabled=false;b.classList.remove('busy');b.textContent=label;if(m.textContent&&id!=='reg')$('#'+id+' input').select()}};
+ const enter=async(r,id)=>{
   if(r.error)return r;
+  waiting(id==='conf'?'등록이 끝났습니다. 장부를 여는 중입니다':'장부를 여는 중입니다');gate('wait');
   token=r.token;role=r.role;$('#me').hidden=false;$('#myname').textContent=r.name;
   if(role==='점검'){
-   if(ready)return location.reload();
+   if(ready){S=clone(DEFAULT);base=new Map();cursor=0;ready=false;$('#app').innerHTML=''}
    const h=await call('health',token);if(h.error)return expired();
    $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);
   }else{$('nav').hidden=false;await sync();if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}
  };
  submit('signin',async()=>enter(await call('login',$('#code').value)));
  submit('reg',async()=>{const to=$('#reg-mail').value.trim(),r=await call('register',$('#reg-name').value,to);if(r.error)return r;$('#conf-to').textContent=`${to} 로 번호를 보냈습니다. 메일이 안 보이면 스팸함도 확인하세요. 번호는 30분 동안 쓸 수 있습니다.`;gate('conf')});
- submit('conf',async()=>{const r=await call('confirmAdmin',$('#conf-code').value);if(r.error)return r;view='settings';$('#conf-code').value='';await enter(r)});
+ submit('conf',async()=>{const r=await call('confirmAdmin',$('#conf-code').value);if(r.error)return r;view='settings';$('#conf-code').value='';await enter(r,'conf')});
+ // 숫자 8자리가 채워지면 버튼을 누르지 않아도 진행한다
+ for(const c of['code','conf-code'])$('#'+c).addEventListener('input',e=>{const v=e.target.value.replace(/\D/g,'');if(v!==e.target.value)e.target.value=v;if(v.length===8)e.target.form.requestSubmit()});
+ $('#again').onclick=async e=>{const b=e.target,m=$('#conf .msg');b.disabled=true;m.textContent='';try{const r=await call('register',$('#reg-name').value,$('#reg-mail').value.trim());m.textContent=r.error?MSG[r.error]||'처리하지 못했습니다.':'';if(r.ok)toast('메일을 다시 보냈습니다.')}catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}setTimeout(()=>b.disabled=false,20000)};
  $('#conf-back').onclick=()=>gate('reg');
  $('#forgot').onclick=async()=>{try{const r=await call('resend');loginMsg(r.ok?'관리자로 등록된 메일로 코드를 보냈습니다. 다른 위원은 관리자에게 물어보세요.':MSG[r.error]||'처리하지 못했습니다.')}catch{loginMsg('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}};
- const start=async()=>{gate('wait');try{(await call('status')).claimed?askCode():gate('reg')}catch(e){console.error(e);$('#wait').textContent='연결하지 못했습니다. 페이지를 새로 고쳐 주세요.'}};
+ const start=async()=>{waiting('장부를 여는 중입니다');gate('wait');try{(await call('status')).claimed?askCode():gate('reg')}catch(e){console.error(e);waiting('연결하지 못했습니다. 페이지를 새로 고쳐 주세요. ('+String(e?.message||e).slice(0,120)+')',true)}};
  start();
  $('#logout').onclick=async()=>{
   if(ready&&changes().length){await sync();if(changes().length&&!confirm('아직 저장하지 못한 내용이 있습니다. 그래도 나갈까요?'))return}

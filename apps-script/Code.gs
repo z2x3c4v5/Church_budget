@@ -48,11 +48,20 @@ function register(name, email) {
     if (!NAME_OK.test(name)) return { error: 'name' };
     if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(email)) return { error: 'email' };
     if (!quota_('mails', 5)) return { error: 'wait' };
-    const code = code_();
-    MailApp.sendEmail(email, '희망교회 헌금 장부 확인 번호', name + '님의 확인 번호는 ' + code + ' 입니다.\n\n장부 화면에 이 번호를 넣으면 관리자로 등록되고, 앞으로 이 번호가 접속 코드가 됩니다.\n다른 사람에게 알려주지 마세요. 신청한 적이 없다면 이 메일을 지우세요.');
-    CacheService.getScriptCache().put('pending', JSON.stringify([name, email, code]), 1800);
+    // 다시 요청해도 같은 번호를 보내, 먼저 온 메일의 번호도 그대로 쓸 수 있게 한다
+    const cache = CacheService.getScriptCache(), old = JSON.parse(cache.get('pending') || 'null');
+    const code = old && old[1] === email ? old[2] : code_();
+    cache.put('pending', JSON.stringify([name, email, code]), 1800);
+    try { MailApp.sendEmail(email, '희망교회 헌금 장부 확인 번호', name + '님의 확인 번호는 ' + code + ' 입니다.\n\n장부 화면에 이 번호를 넣으면 관리자로 등록되고, 앞으로 이 번호가 접속 코드가 됩니다.\n다른 사람에게 알려주지 마세요. 신청한 적이 없다면 이 메일을 지우세요.'); }
+    catch (e) { console.error(e); return { error: 'mail' }; }
     return { ok: true };
   });
+}
+
+/** 메일이 오지 않을 때 제작자가 Apps Script 편집기에서 실행한다. 번호는 실행 로그에만 남고 화면으로는 돌려주지 않는다. */
+function showCode() {
+  const p = JSON.parse(CacheService.getScriptCache().get('pending') || 'null');
+  console.log(p ? p[0] + ' (' + p[1] + ') 확인 번호: ' + p[2] : '대기 중인 번호가 없습니다. 화면에서 확인 번호 받기를 먼저 누르세요.');
 }
 
 /** 첫 관리자 등록 2단계 */
@@ -63,7 +72,7 @@ function confirmAdmin(code) {
     if (Number(cache.get('fails') || 0) >= MAX_FAILS) return { error: 'locked' };
     if (!raw) return { error: 'expired' };
     const p = JSON.parse(raw);
-    if (String(code || '').trim() !== p[2]) { fail_(); return { error: 'code' }; }
+    if (digits_(code) !== p[2]) { fail_(); return { error: 'code' }; }
     const sh = sheet_(MEMBERS);
     write_(sh, sh.getLastRow() + 1, [[p[0], p[2], '관리자']]);
     props_().setProperty('ADMIN_EMAIL', p[1]);
@@ -86,7 +95,7 @@ function resend() {
 function login(code) {
   return locked_(() => {
     if (Number(CacheService.getScriptCache().get('fails') || 0) >= MAX_FAILS) return { error: 'locked' };
-    code = String(code || '').trim();
+    code = digits_(code);
     const m = members_().find(m => m.code === code);
     if (!m) { fail_(); return { error: 'code' }; }
     return issue_(m);
@@ -190,6 +199,7 @@ function quota_(key, max) {
   if (n >= max) return false;
   cache.put(key, String(n + 1), LOCK_SECONDS); return true;
 }
+function digits_(s) { return String(s || '').replace(/\D/g, ''); }
 function fail_() { quota_('fails', MAX_FAILS); }
 function sheet_(name) {
   const s = SpreadsheetApp.openById(props_().getProperty('SHEET_ID')).getSheetByName(name);
