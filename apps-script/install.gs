@@ -1,6 +1,5 @@
 /**
  * 희망교회 헌금 장부 - 서버
- * @OnlyCurrentDoc
  *
  * 이 파일이나 index.html을 고친 뒤에는 node apps-script/build.js 로 install.gs를 다시 만든다.
  * 이름이 _ 로 끝나지 않는 함수는 웹 화면에서 누구나 부를 수 있다.
@@ -8,10 +7,10 @@
  */
 const DATA = '자료', MEMBERS = '위원', LOG = '기록';
 const HEAD = ['키', '내용', '번호', '위원', '시각'];
-const SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600;
+const NAME_OK = /^[가-힣A-Za-z0-9 ]{1,20}$/, SESSION_SECONDS = 21600, MAX_FAILS = 10, LOCK_SECONDS = 600;
 
 function doGet() {
-  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG)) setup();
+  if (!props_().getProperty('SHEET_ID')) setup();
   return HtmlService.createHtmlOutput(PAGE.join('\n')).setTitle('희망교회 헌금 장부')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -19,7 +18,8 @@ function doGet() {
 /** 웹 앱을 처음 열 때 자동으로 실행된다. 이미 준비된 시트는 건드리지 않는다. */
 function setup() {
   return locked_(() => {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (props_().getProperty('SHEET_ID')) return;
+    const ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create('희망교회 헌금 장부 자료 (지우지 마세요)');
     const make = (name, head, rows) => {
       if (ss.getSheetByName(name)) return;
       const sh = ss.insertSheet(name), all = [head].concat(rows);
@@ -27,27 +27,94 @@ function setup() {
       sh.getRange(1, 1, all.length, head.length).setValues(all);
       sh.setFrozenRows(1);
     };
-    const code = () => String(parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 12), 16) % 100000000).padStart(8, '0');
-    make(MEMBERS, ['이름', '코드(8자리 이상)', '역할(재정/점검)'],
-      [['재정위원1', code(), '재정'], ['재정위원2', code(), '재정'], ['재정위원3', code(), '재정'], ['관리자', code(), '점검']]);
+    make(MEMBERS, ['이름', '코드', '역할'], []);
     const seed = [['s|main', '희망교회'], ['s|daejeon', '대전 지성전'], ['s|gwangyang', '광양'],
       ['t|tithe', '십일조', false], ['t|thanks', '감사헌금', false], ['t|worship', '예배헌금', false],
       ['t|easter', '부활절', true], ['t|maekchu', '맥추감사절', true], ['t|harvest', '추수감사절', true], ['t|xmas', '성탄절', true]];
     make(DATA, HEAD, seed.map((x, i) => [x[0], JSON.stringify(x.length > 2 ? { name: x[1], special: x[2] } : { name: x[1] }), String(i + 1), '처음 설정', now_()]));
     make(LOG, ['시각', '위원', '키', '이전 내용', '새 내용'], []);
+    props_().setProperty('SHEET_ID', ss.getId());
+  });
+}
+
+/** 관리자가 정해졌는지만 알려준다. */
+function status() { return { claimed: !!admin_() }; }
+
+/** 첫 관리자 등록 1단계: 구글 메일로 확인 번호를 보낸다. 번호를 맞게 넣어야 등록이 끝난다. */
+function register(name, email) {
+  return locked_(() => {
+    if (admin_()) return { error: 'claimed' };
+    name = String(name || '').trim(); email = String(email || '').trim();
+    if (!NAME_OK.test(name)) return { error: 'name' };
+    if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(email)) return { error: 'email' };
+    if (!quota_('mails', 5)) return { error: 'wait' };
+    const code = code_();
+    MailApp.sendEmail(email, '희망교회 헌금 장부 확인 번호', name + '님의 확인 번호는 ' + code + ' 입니다.\n\n장부 화면에 이 번호를 넣으면 관리자로 등록되고, 앞으로 이 번호가 접속 코드가 됩니다.\n다른 사람에게 알려주지 마세요. 신청한 적이 없다면 이 메일을 지우세요.');
+    CacheService.getScriptCache().put('pending', JSON.stringify([name, email, code]), 1800);
+    return { ok: true };
+  });
+}
+
+/** 첫 관리자 등록 2단계 */
+function confirmAdmin(code) {
+  return locked_(() => {
+    if (admin_()) return { error: 'claimed' };
+    const cache = CacheService.getScriptCache(), raw = cache.get('pending');
+    if (Number(cache.get('fails') || 0) >= MAX_FAILS) return { error: 'locked' };
+    if (!raw) return { error: 'expired' };
+    const p = JSON.parse(raw);
+    if (String(code || '').trim() !== p[2]) { fail_(); return { error: 'code' }; }
+    const sh = sheet_(MEMBERS);
+    write_(sh, sh.getLastRow() + 1, [[p[0], p[2], '관리자']]);
+    props_().setProperty('ADMIN_EMAIL', p[1]);
+    cache.remove('pending');
+    return issue_({ name: p[0], code: p[2], role: '관리자' });
+  });
+}
+
+/** 관리자가 코드를 잊었을 때 등록된 메일로만 다시 보낸다. */
+function resend() {
+  return locked_(() => {
+    const a = admin_(), to = props_().getProperty('ADMIN_EMAIL');
+    if (!a || !to) return { error: 'none' };
+    if (!quota_('resend', 1)) return { error: 'wait' };
+    MailApp.sendEmail(to, '희망교회 헌금 장부 접속 코드', a.name + '님의 접속 코드는 ' + a.code + ' 입니다.\n다른 사람에게 알려주지 마세요.');
+    return { ok: true };
   });
 }
 
 function login(code) {
   return locked_(() => {
-    const cache = CacheService.getScriptCache(), fails = Number(cache.get('fails') || 0);
-    if (fails >= MAX_FAILS) return { error: 'locked' };
+    if (Number(CacheService.getScriptCache().get('fails') || 0) >= MAX_FAILS) return { error: 'locked' };
     code = String(code || '').trim();
     const m = members_().find(m => m.code === code);
-    if (!m) { cache.put('fails', String(fails + 1), LOCK_SECONDS); return { error: 'code' }; }
-    const token = Utilities.getUuid() + Utilities.getUuid();
-    cache.put('t_' + token, JSON.stringify([m.name, m.code]), SESSION_SECONDS);
-    return { token: token, name: m.name, role: m.role };
+    if (!m) { fail_(); return { error: 'code' }; }
+    return issue_(m);
+  });
+}
+
+/** 위원 관리: 관리자만. action은 list, add, code(새 코드), remove */
+function team(token, action, name, role) {
+  if (!session_(token, '관리자')) return { error: 'auth' };
+  return locked_(() => {
+    let all = members_(); name = String(name || '').trim();
+    if (action !== 'list') {
+      const m = all.find(m => m.name === name);
+      if (action === 'add') {
+        if (!NAME_OK.test(name)) return { error: 'name' };
+        if (m) return { error: 'exists' };
+        if (role !== '재정' && role !== '점검') return { error: 'role' };
+        all.push({ name: name, code: code_(), role: role });
+      } else {
+        if (!m || m.role === '관리자') return { error: 'none' };
+        if (action === 'code') m.code = code_(); else if (action === 'remove') all = all.filter(x => x !== m);
+        else throw new Error('잘못된 요청입니다.');
+      }
+      const sh = sheet_(MEMBERS), old = sh.getLastRow() - 1, rows = all.map(m => [m.name, m.code, m.role]);
+      while (rows.length < old) rows.push(['', '', '']);
+      write_(sh, 2, rows);
+    }
+    return { list: all };
   });
 }
 
@@ -105,13 +172,27 @@ function health(token) {
     const all = Object.keys(dates).sort();
     return { entries: live.filter(r => r.k[0] === 'r').length, days: all.length, latestDay: all.pop() || '', lastSaved: last, bad: bad,
       fails: Number(CacheService.getScriptCache().get('fails') || 0), log: Math.max(0, sheet_(LOG).getLastRow() - 1),
-      members: members_().filter(m => m.role === '재정').length };
+      members: members_().filter(m => m.role !== '점검').length };
   });
 }
 
 function now_() { return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm:ss'); }
+function props_() { return PropertiesService.getScriptProperties(); }
+function admin_() { return members_().find(m => m.role === '관리자') || null; }
+function code_() { return String(parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 12), 16) % 100000000).padStart(8, '0'); }
+function issue_(m) {
+  const token = Utilities.getUuid() + Utilities.getUuid();
+  CacheService.getScriptCache().put('t_' + token, JSON.stringify([m.name, m.code]), SESSION_SECONDS);
+  return { token: token, name: m.name, role: m.role };
+}
+function quota_(key, max) {
+  const cache = CacheService.getScriptCache(), n = Number(cache.get(key) || 0);
+  if (n >= max) return false;
+  cache.put(key, String(n + 1), LOCK_SECONDS); return true;
+}
+function fail_() { quota_('fails', MAX_FAILS); }
 function sheet_(name) {
-  const s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  const s = SpreadsheetApp.openById(props_().getProperty('SHEET_ID')).getSheetByName(name);
   if (!s) throw new Error('필요한 시트가 없습니다: ' + name + '');
   return s;
 }
@@ -133,14 +214,14 @@ function read_() {
 function members_() {
   const sh = sheet_(MEMBERS), n = sh.getLastRow() - 1;
   return n < 1 ? [] : sh.getRange(2, 1, n, 3).getValues().map(r => ({ name: String(r[0]).trim(), code: String(r[1]).trim(), role: String(r[2]).trim() }))
-    .filter(m => m.name && m.code.length >= 8 && (m.role === '재정' || m.role === '점검'));
+    .filter(m => m.name && m.code.length >= 8 && ['관리자', '재정', '점검'].includes(m.role));
 }
 /** 매번 위원 시트를 다시 확인하므로 코드를 바꾸거나 지우면 바로 접속이 끊긴다. */
 function session_(token, role) {
   const cache = CacheService.getScriptCache(), key = 't_' + String(token || ''), raw = cache.get(key);
   if (!raw) return null;
   const s = JSON.parse(raw), m = members_().find(m => m.name === s[0] && m.code === s[1]);
-  if (!m || m.role !== role) return null;
+  if (!m || (m.role !== role && m.role !== '관리자')) return null;
   cache.put(key, raw, SESSION_SECONDS);
   return m;
 }
@@ -232,7 +313,8 @@ const PAGE = [
 ".who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:15px;color:var(--mute)}.who[hidden],[hidden]{display:none!important}",
 "#login{position:fixed;inset:0;background:var(--soft);display:grid;place-items:center;padding:20px;z-index:8}",
 "#login form{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:28px;width:min(360px,100%)}",
-"#login input{width:100%;font-size:20px;margin:6px 0 12px}#login button{width:100%}",
+"#login input{width:100%;font-size:20px;margin:6px 0 12px}#login button{width:100%;margin-top:4px}",
+".mem{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.mem b{min-width:90px}.mem code{font-size:18px;letter-spacing:1px}",
 "#warn{background:var(--bad-soft);color:var(--bad);padding:10px 20px;text-align:center}",
 "@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr);gap:0}main{padding:12px}section{padding:14px}.bar{padding:10px 14px}}",
 "@media(max-width:600px){.ledger .name{width:112px}#sum th,#sum td{padding:9px 5px;font-size:14px}#sum tr>:last-child{position:sticky;right:0;background:var(--paper);border-left:1px solid var(--line)}input,select{font-size:16px}nav button{padding:7px 10px}}",
@@ -245,7 +327,10 @@ const PAGE = [
 "<nav><button data-view=\"week\">주간 장부</button><button data-view=\"period\">기간 조회</button><button data-view=\"settings\">설정·백업</button></nav>",
 "<div class=\"who\" id=\"me\" hidden><span id=\"myname\"></span><span id=\"sync\" role=\"status\"></span><button id=\"logout\">나가기</button></div></div></header>",
 "<main id=\"app\"></main>",
-"<div id=\"login\" hidden><form><h2>희망교회 헌금 장부</h2><label for=\"code\">접속 코드</label><input id=\"code\" type=\"password\" autocomplete=\"off\" required><button class=\"main\">들어가기</button><p class=\"msg no\" id=\"login-msg\" role=\"alert\"></p></form></div>",
+"<div id=\"login\" hidden><p class=\"note\" id=\"wait\">장부를 여는 중입니다…</p>",
+"<form id=\"reg\" hidden><h2>관리자 등록</h2><p class=\"note\">처음 한 번만 합니다. 재정위원 한 분의 구글 아이디(Gmail)로 확인 번호를 보내드립니다.</p><label for=\"reg-name\">이름</label><input id=\"reg-name\" required maxlength=\"20\"><label for=\"reg-mail\">구글 아이디 (Gmail 주소)</label><input id=\"reg-mail\" type=\"email\" placeholder=\"example@gmail.com\" autocomplete=\"email\" required><button class=\"main\">확인 번호 받기</button><p class=\"msg no\" role=\"alert\"></p></form>",
+"<form id=\"conf\" hidden><h2>확인 번호 입력</h2><p class=\"note\" id=\"conf-to\"></p><label for=\"conf-code\">메일로 받은 번호 8자리</label><input id=\"conf-code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required><button class=\"main\">관리자로 등록</button><p class=\"msg no\" role=\"alert\"></p><button type=\"button\" class=\"text\" id=\"conf-back\">메일 주소 다시 입력</button></form>",
+"<form id=\"signin\" hidden><h2>희망교회 헌금 장부</h2><label for=\"code\">접속 코드</label><input id=\"code\" type=\"password\" autocomplete=\"off\" required><button class=\"main\">들어가기</button><p class=\"msg no\" id=\"login-msg\" role=\"alert\"></p><button type=\"button\" class=\"text\" id=\"forgot\">관리자 코드를 잊었어요</button></form></div>",
 "<div id=\"toast\" role=\"status\" hidden></div>",
 "<script>",
 "'use strict';",
@@ -302,7 +387,7 @@ const PAGE = [
 " if(SHARED)return queue();",
 " try{localStorage.setItem(KEY,JSON.stringify(S))}catch{warn('저장하지 못했습니다. 지금 설정·백업에서 백업 파일을 저장하세요.')}",
 "}",
-"let S=load(),view='week';",
+"let S=load(),view='week',role='',mates=null,newMate={name:'',role:'재정'};",
 "const lastSunday=()=>{const d=new Date();d.setDate(d.getDate()-d.getDay());return iso(d)};",
 "let day=lastSunday(), range=null, who='';",
 "const blank=()=>({extra:[],rows:[],expenses:[],counted:null});",
@@ -397,10 +482,11 @@ const PAGE = [
 "",
 "function renderSettings(){",
 " const li=(k,o)=>`<div class=\"item\" data-kind=\"${k}\" data-id=\"${o.id}\"><input type=\"text\" value=\"${esc(o.name)}\" aria-label=\"이름\">${k==='types'?`<span class=\"note\">${o.special?'절기':'매주'}</span>`:''}<button data-act=\"delitem\">삭제</button></div>`;",
-" $('#app').innerHTML=`<section><h2>백업</h2><p class=\"note\">${SHARED?'입력한 내용은 교회 구글 스프레드시트에 자동으로 저장되고 재정위원 모두에게 보입니다. 백업 파일을 불러오면 모든 위원의 장부가 바뀝니다.':'입력한 내용은 이 브라우저에만 저장됩니다. 매주 정리를 마친 뒤 백업 파일을 저장하세요. 다른 컴퓨터에서는 그 파일을 불러오면 됩니다.'}</p><p ${SHARED?'hidden':''}>마지막 백업: <b>${S.lastBackup?nice(S.lastBackup):'없음'}</b></p>",
+" $('#app').innerHTML=`${role==='관리자'?'<section id=\"team\"></section>':''}<section><h2>백업</h2><p class=\"note\">${SHARED?'입력한 내용은 공용 장부에 자동으로 저장되고 재정위원 모두에게 보입니다. 백업 파일을 불러오면 모든 위원의 장부가 바뀝니다.':'입력한 내용은 이 브라우저에만 저장됩니다. 매주 정리를 마친 뒤 백업 파일을 저장하세요. 다른 컴퓨터에서는 그 파일을 불러오면 됩니다.'}</p><p ${SHARED?'hidden':''}>마지막 백업: <b>${S.lastBackup?nice(S.lastBackup):'없음'}</b></p>",
 " <div class=\"tools\"><button class=\"main\" data-act=\"backup\">백업 파일 저장</button><button data-act=\"restore\">백업 파일 불러오기</button><input type=\"file\" id=\"file\" accept=\".json,application/json\" hidden></div><p class=\"note\">백업 파일에는 교인 이름과 헌금액이 들어 있으니 보관에 주의하세요.</p></section>",
 " <section><h2>장소</h2>${S.sites.map(o=>li('sites',o)).join('')}<button class=\"text\" data-act=\"additem\" data-kind=\"sites\">+ 장소 추가</button></section>",
 " <section><h2>헌금 종류</h2>${S.types.map(o=>li('types',o)).join('')}<button class=\"text\" data-act=\"additem\" data-kind=\"types\">+ 매주 헌금 추가</button> <button class=\"text\" data-act=\"additem\" data-kind=\"types\" data-special=\"1\">+ 절기헌금 추가</button></section>`;",
+" if(role==='관리자')renderTeam();",
 "}",
 "function render(){",
 " $$('nav button').forEach(b=>b.dataset.view===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));",
@@ -558,7 +644,27 @@ const PAGE = [
 " finally{syncing=false;if(token&&!locked){clearTimeout(timer);timer=setTimeout(sync,again?300:next)}}",
 "}",
 "const loginMsg=m=>$('#login-msg').textContent=m;",
-"function askCode(m){$('#login').hidden=false;loginMsg(m||'');$('#code').focus()}",
+"const gate=id=>{$('#login').hidden=false;$('#wait').hidden=id!=='wait';$$('#login form').forEach(f=>f.hidden=f.id!==id);if(id!=='wait')$('#'+id+' input').focus()};",
+"function askCode(m){gate('signin');loginMsg(m||'')}",
+"function renderTeam(){",
+" const box=$('#team');if(!box)return;",
+" box.innerHTML=`<h2>위원 관리</h2><p class=\"note\">위원에게 이 페이지 주소와 본인 코드를 전하세요. 점검 역할은 이름과 금액을 볼 수 없습니다.</p>",
+" ${mates?mates.map(m=>`<div class=\"mem\" data-name=\"${esc(m.name)}\"><b>${esc(m.name)}</b><span>${esc(m.role)}</span><code>${esc(m.code)}</code>${m.role==='관리자'?'':'<button data-act=\"mate\" data-do=\"code\">새 코드</button><button data-act=\"mate\" data-do=\"remove\">삭제</button>'}</div>`).join(''):'<p class=\"note\">불러오는 중…</p>'}",
+" <div class=\"tools\" style=\"margin:14px 0 0\"><input id=\"mate-name\" placeholder=\"위원 이름\" aria-label=\"위원 이름\" maxlength=\"20\" value=\"${esc(newMate.name)}\"><select id=\"mate-role\" aria-label=\"역할\"><option>재정</option><option ${newMate.role==='점검'?'selected':''}>점검</option></select><button class=\"main\" data-act=\"mate\" data-do=\"add\">위원 추가</button></div>`;",
+" if(!mates)team('list');",
+"}",
+"async function team(act,name,r){",
+" try{const x=await call('team',token,act,name||'',r||'');",
+"  if(x.error==='auth')return expired();",
+"  if(x.error)return toast({name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',exists:'이미 있는 이름입니다.'}[x.error]||'처리하지 못했습니다.');",
+"  mates=x.list;if(act==='add')newMate.name='';renderTeam();",
+"  if(act==='add')toast(`${name}님의 코드를 만들었습니다.`);if(act==='code')toast(`${name}님의 코드를 바꿨습니다. 이전 코드는 막혔습니다.`);if(act==='remove')toast(`${name}님을 삭제했습니다.`);",
+" }catch(e){console.error(e);toast('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}",
+"}",
+"ACT.mate=b=>{const d=b.dataset.do,n=b.closest('.mem')?.dataset.name;",
+" if(d==='add')return newMate.name.trim()?team('add',newMate.name.trim(),newMate.role):$('#mate-name').focus();",
+" if(confirm(d==='code'?`${n}님의 코드를 새로 만들까요? 이전 코드는 바로 막힙니다.`:`${n}님을 삭제할까요? 입력한 헌금 기록은 남습니다.`))team(d,n)};",
+"document.addEventListener('input',e=>{if(e.target.id==='mate-name')newMate.name=e.target.value;if(e.target.id==='mate-role')newMate.role=e.target.value});",
 "function expired(){token='';askCode('접속이 끝났습니다. 코드를 다시 입력하세요.'+(changes().length?' 저장하지 못한 내용은 접속하면 저장됩니다.':''))}",
 "function renderHealth(h){",
 " $('nav').hidden=true;",
@@ -570,25 +676,32 @@ const PAGE = [
 "}",
 "if(SHARED){",
 " S.sites=[{id:'none',name:''}];S.types=[{id:'none',name:''}];",
-" askCode();",
-" $('#login form').onsubmit=async e=>{",
-"  e.preventDefault();const b=$('#login button');b.disabled=true;loginMsg('');",
-"  try{",
-"   const r=await call('login',$('#code').value);",
-"   if(r.error)return loginMsg(r.error==='locked'?'잘못된 코드를 여러 번 입력해 10분 동안 접속을 막았습니다.':'코드가 맞지 않습니다.');",
-"   token=r.token;$('#me').hidden=false;$('#myname').textContent=r.name;",
-"   if(r.role==='점검'){",
-"    if(ready)return location.reload();",
-"    const h=await call('health',token);if(h.error)return expired();",
-"    $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);",
-"   }else{$('nav').hidden=false;await sync();if(ready&&token){$('#login').hidden=true;$('#code').value=''}}",
-"  }catch(x){console.error(x);loginMsg('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}finally{b.disabled=false}",
+" const MSG={locked:'잘못된 번호를 여러 번 입력해 10분 동안 접속을 막았습니다.',code:'번호가 맞지 않습니다.',expired:'확인 번호의 시간이 지났습니다. 메일 주소를 다시 입력해 새 번호를 받으세요.',claimed:'이미 관리자가 등록되어 있습니다. 관리자에게 접속 코드를 받으세요.',name:'이름은 한글, 영문, 숫자로 20자까지 적어 주세요.',email:'메일 주소를 확인해 주세요.',wait:'메일을 너무 자주 요청했습니다. 10분 뒤에 다시 시도하세요.'};",
+" const submit=(id,fn)=>$('#'+id).onsubmit=async e=>{",
+"  e.preventDefault();const b=$('#'+id+' button.main'),m=$('#'+id+' .msg');if(b.disabled)return;b.disabled=true;m.textContent='';",
+"  try{const r=await fn();if(r?.error){if(r.error==='claimed')askCode(MSG.claimed);else m.textContent=id==='signin'&&r.error==='code'?'코드가 맞지 않습니다.':MSG[r.error]||'처리하지 못했습니다.'}}",
+"  catch(x){console.error(x);m.textContent='연결하지 못했습니다. 잠시 뒤 다시 시도하세요.'}finally{b.disabled=false}};",
+" const enter=async r=>{",
+"  if(r.error)return r;",
+"  token=r.token;role=r.role;$('#me').hidden=false;$('#myname').textContent=r.name;",
+"  if(role==='점검'){",
+"   if(ready)return location.reload();",
+"   const h=await call('health',token);if(h.error)return expired();",
+"   $('#login').hidden=true;$('#code').value='';status('');renderHealth(h);",
+"  }else{$('nav').hidden=false;await sync();if(ready&&token){$('#login').hidden=true;$('#code').value='';render()}}",
 " };",
+" submit('signin',async()=>enter(await call('login',$('#code').value)));",
+" submit('reg',async()=>{const to=$('#reg-mail').value.trim(),r=await call('register',$('#reg-name').value,to);if(r.error)return r;$('#conf-to').textContent=`${to} 로 번호를 보냈습니다. 메일이 안 보이면 스팸함도 확인하세요. 번호는 30분 동안 쓸 수 있습니다.`;gate('conf')});",
+" submit('conf',async()=>{const r=await call('confirmAdmin',$('#conf-code').value);if(r.error)return r;view='settings';$('#conf-code').value='';await enter(r)});",
+" $('#conf-back').onclick=()=>gate('reg');",
+" $('#forgot').onclick=async()=>{try{const r=await call('resend');loginMsg(r.ok?'관리자로 등록된 메일로 코드를 보냈습니다. 다른 위원은 관리자에게 물어보세요.':MSG[r.error]||'처리하지 못했습니다.')}catch{loginMsg('연결하지 못했습니다. 잠시 뒤 다시 시도하세요.')}};",
+" const start=async()=>{gate('wait');try{(await call('status')).claimed?askCode():gate('reg')}catch(e){console.error(e);$('#wait').textContent='연결하지 못했습니다. 페이지를 새로 고쳐 주세요.'}};",
+" start();",
 " $('#logout').onclick=async()=>{",
 "  if(ready&&changes().length){await sync();if(changes().length&&!confirm('아직 저장하지 못한 내용이 있습니다. 그래도 나갈까요?'))return}",
 "  const t=token;token='';clearTimeout(timer);call('logout',t).catch(()=>{});",
 "  // 화면과 메모리에서 장부를 지운다",
-"  S=clone(DEFAULT);base=new Map();cursor=0;ready=false;who='';$('#app').innerHTML='';$('#toast').hidden=true;$('#me').hidden=true;view='week';askCode();",
+"  S=clone(DEFAULT);base=new Map();cursor=0;ready=false;who='';role='';mates=null;$('#app').innerHTML='';$('#toast').hidden=true;$('#me').hidden=true;view='week';askCode();",
 " };",
 " addEventListener('beforeunload',e=>{if(ready&&changes().length)e.preventDefault()});",
 " document.addEventListener('visibilitychange',()=>{if(ready&&token){if(document.hidden&&!changes().length)clearTimeout(timer);else sync()}});",
